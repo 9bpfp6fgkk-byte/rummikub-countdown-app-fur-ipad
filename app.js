@@ -399,11 +399,20 @@ function panel(html, actions) {
   $('#panel').className = ''; $('#panel').innerHTML = html; $('#overlay').hidden = false;
   for (const [sel, fn] of Object.entries(actions)) $$('#panel ' + sel).forEach(b => b.onclick = () => fn(b));
 }
-function pause() {
-  if (!G) return;
+function halt() { // Uhr und Auslosung anhalten
   if (drawing) { clearTimeout(drawing); drawing = null; render(); }
   if (G.phase === 'hand' || G.phase === 'run') { tick(); G.phase = 'pause'; saveGame(); }
   showTime();
+}
+$('#home').onclick = () => {
+  if (!G) return;
+  halt();
+  panel(`<h2>Spiel beenden?</h2><p>${waiting() ? '' : 'Diese Runde wird dann nicht gezählt. '}Eure Punktetabelle bleibt erhalten.</p>
+    <button class="tile gold big" data-a="on">Nein, weiterspielen</button><button class="soft" data-a="menu">Ja, zum Hauptmenü</button>`, { '[data-a=on]': resume, '[data-a=menu]': toSetup });
+};
+function pause() {
+  if (!G) return;
+  halt();
   const started = !waiting();
   panel(`<h2>Pause</h2><button class="tile gold big" data-a="on">Weiterspielen</button>
     <div class="grid">${started && past.length ? '<button class="soft" data-a="undo">Letzten Zug zurück</button>' : ''}<button class="soft" data-a="snd"></button><button class="soft" data-a="rules">Anleitung</button>
