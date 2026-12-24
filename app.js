@@ -461,7 +461,7 @@ function celebrate() {
   const p = E.w; paint(COLORS[p]); play.win();
   panel(`${face(p) ? `<div class="hero">${face(p)}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${esc(nameOf(p))} gewinnt die Runde!</h2>
     <button class="tile gold big" data-a="count">Steine zählen</button><button class="soft" data-a="skip">Ohne Punkte weiter</button>`, {
-    '[data-a=count]': showCount, '[data-a=skip]': () => { cfg.games.push({ w: keyOf(p), pts: {} }); saveCfg(); E = null; saveEval(); showScores(); }
+    '[data-a=count]': showCount, '[data-a=skip]': () => { addRound(p, {}); }
   });
   confetti();
 }
@@ -476,17 +476,54 @@ function showCount() {
     <button class="tile gold big" data-a="book"${all ? '' : ' disabled'}>${all ? 'In die Tabelle eintragen' : 'Es fehlen noch Steine'}</button>
     <button class="soft" data-a="skip">Ohne Punkte weiter</button>`, {
     '[data-shot]': b => shoot(+b.dataset.shot), '[data-edit]': b => showTiles(+b.dataset.edit), '[data-a=book]': book,
-    '[data-a=skip]': () => { if (E.w != null) cfg.games.push({ w: keyOf(E.w), pts: {} }); saveCfg(); E = null; saveEval(); showScores(); }
+    '[data-a=skip]': () => { if (E.w != null) return addRound(E.w, {}); E = null; saveEval(); showScores(); }
   });
   $('#panel').classList.add('wide');
 }
+/* Spielebuch: bleibt auch nach dem Leeren der Tabelle. Runde { t, w, who }, Gesamtsieg { f: Sieger, who, open } */
+let log = store.get('log');
+if (!log) { // schon gespielte Runden übernehmen
+  cfg.games.forEach((g, i) => { g.t = i + 1; });
+  log = cfg.games.map(g => ({ t: g.t, w: g.w, who: [...new Set([g.w, ...Object.keys(g.pts)])] }));
+  store.set('log', log); saveCfg();
+}
+const saveLog = () => store.set('log', log);
+const AWARDS = [[1, 'Erster Sieg', '#2f9e55'], [5, 'Bronze', '#c07a3c'], [10, 'Silber', '#98a2ae'], [25, 'Gold', '#f0b400'], [50, 'Meister', '#1a9fbd'], [100, 'Legende', '#8a4bc9']];
+const wins = id => log.filter(g => g.w === id).length;
+const medal = ([n, name, color], got = true) => `<svg class="medal${got ? '' : ' off'}" viewBox="0 0 100 120" role="img" aria-label="${name}${got ? '' : ', noch offen'}"><path d="M26 4h20l12 40H40zM74 4H54L42 44h18z" fill="#c8202f"/><circle cx="50" cy="76" r="40" fill="${color}"/><circle cx="50" cy="76" r="31" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="4"/><text x="50" y="${n > 99 ? 87 : 89}" text-anchor="middle" font-size="${n > 99 ? 30 : 37}" font-weight="800" fill="#fff">${n}</text></svg>`;
+function addRound(w, pts) {
+  const t = Date.now(), id = keyOf(w), who = E.order.map(keyOf);
+  cfg.games.push({ t, w: id, pts: Object.fromEntries(Object.entries(pts).map(([i, v]) => [keyOf(+i), v])) }); saveCfg();
+  log.push({ t, w: id, who }); saveLog(); E = null; saveEval();
+  const won = byId(id) && AWARDS.find(a => a[0] === wins(id));
+  won ? showAward(id, won) : showScores();
+}
+function showAward(id, a) {
+  play.win(); paint(colorFor(id));
+  panel(`<div class="bigmedal">${medal(a)}</div><h2>${a[1]} für ${esc(nameFor(id))}!</h2><p>${a[0] === 1 ? 'Die erste gewonnene Runde.' : `Schon ${a[0]} Runden gewonnen.`}</p><button class="tile gold big" data-a="on">Zu den Punkten</button><button class="soft" data-a="all">Alle Erfolge ansehen</button>`, { '[data-a=on]': showScores, '[data-a=all]': () => showAwards(showScores) });
+  confetti();
+}
+function showAwards(back) {
+  stopConfetti(); paint('#1d5fc4');
+  const all = people.filter(p => !p.gone).map(p => ({ p, n: log.filter(g => g.t && g.who.includes(p.id)).length, w: wins(p.id), f: log.filter(g => g.f && g.f.includes(p.id)).length }))
+    .sort((a, b) => b.w - a.w || b.f - a.f || b.n - a.n || a.p.name.localeCompare(b.p.name, 'de'));
+  panel(`<h2>Erfolge</h2>${all.length ? `<p>Medaillen gibt es für gewonnene Runden.</p><div class="awards">${all.map(({ p, n, w, f }) => {
+    const k = AWARDS.findIndex(a => a[0] > w), next = AWARDS[k], from = k > 0 ? AWARDS[k - 1][0] : 0, left = next && next[0] - w;
+    return `<article><header>${faceFor(p.id) || `<em>${esc([...p.name][0])}</em>`}<div><b>${esc(p.name)}</b>${f ? `<span>${use('crown')}${f} × Gesamtsieger</span>` : ''}</div></header>
+      <dl><div><dd>${n}</dd><dt>gespielt</dt></div><div><dd>${w}</dd><dt>gewonnen</dt></div></dl>
+      <div class="medals">${AWARDS.map(a => medal(a, w >= a[0])).join('')}</div>
+      ${next ? `<div class="bar"><i style="width:${100 * (w - from) / (next[0] - from)}%"></i></div><small>Noch ${left} ${left === 1 ? 'Sieg' : 'Siege'} bis „${next[1]}“</small>` : '<small>Alle Medaillen geschafft!</small>'}</article>`;
+  }).join('')}</div>` : '<p>Lege zuerst Spieler an. Dann siehst du hier, wer wie oft gespielt und gewonnen hat.</p>'}<button class="tile gold big" data-a="back">Zurück</button>`, { '[data-a=back]': back });
+  $('#panel').classList.add('wide');
+}
+$('#awards').onclick = () => showAwards(closePanel);
 function book() {
   // Jeder bekommt den Wert seiner restlichen Steine als Punkte. Am Schluss gewinnt, wer am wenigsten hat.
   const pts = {}; let w = E.w;
   for (const p of losers()) pts[p] = sum(E.tiles[p]);
   if (w == null) w = losers().slice().sort((a, b) => pts[a] - pts[b] || E.tiles[a].length - E.tiles[b].length)[0];
   else pts[w] = 0;
-  cfg.games.push({ w: keyOf(w), pts: Object.fromEntries(Object.entries(pts).map(([i, v]) => [keyOf(+i), v])) }); saveCfg(); E = null; saveEval(); play.win(); showScores();
+  play.win(); addRound(w, pts);
 }
 
 /* Fotografieren und Steine lesen */
@@ -570,17 +607,19 @@ function showScores() {
     <button class="tile gold big" data-a="again">${cfg.games.length ? 'Nächste Runde' : 'Zurück'}</button>
     ${cfg.games.length ? `<div class="grid">${played.length ? '<button class="soft" data-a="final">Spiel beenden: Wer hat gewonnen?</button>' : ''}<button class="soft" data-a="setup">Einstellungen</button><button class="soft" data-a="last">Letzte Runde löschen</button><button class="soft" data-a="zero">Tabelle leeren</button></div>` : ''}`, {
     '[data-a=again]': () => cfg.games.length ? newGame() : toSetup(), '[data-a=setup]': toSetup, '[data-a=final]': finale,
-    '[data-a=last]': b => sure(b, () => { cfg.games.pop(); saveCfg(); showScores(); }), '[data-a=zero]': b => sure(b, () => { cfg.games = []; tidy(); savePeople(); saveCfg(); showScores(); })
+    '[data-a=last]': b => sure(b, () => { const g = cfg.games.pop(); log = log.filter(l => !l.open && (l.f || l.t !== g.t)); saveLog(); saveCfg(); showScores(); }), '[data-a=zero]': b => sure(b, () => { cfg.games = []; closeFinal(); tidy(); savePeople(); saveCfg(); showScores(); })
   });
   $('#panel').classList.add('wide');
 }
+const closeFinal = () => { log.forEach(l => delete l.open); saveLog(); };
 function finale() {
   const all = ranked().sort((a, b) => total(a) - total(b)), top = all.filter(i => total(i) === total(all[0])), n = total(all[0]);
+  log = log.filter(l => !l.open); log.push({ f: top, who: all, open: 1 }); saveLog(); // zählt einmal, auch wenn ihr danach weiterspielt
   paint(colorFor(top[0])); play.win();
   panel(`${top.length === 1 && faceFor(top[0]) ? `<div class="hero">${faceFor(top[0])}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${top.map(i => esc(nameFor(i))).join(' und ')} ${top.length > 1 ? 'gewinnen' : 'gewinnt'} das Spiel!</h2>
     <ol>${all.map(i => `<li style="--c:${colorFor(i)}"><b>${1 + all.filter(k => total(k) < total(i)).length}.</b>${faceFor(i)}<span>${esc(nameFor(i))}</span><b>${total(i)}</b></li>`).join('')}</ol>
     <button class="tile gold big" data-a="fresh">Neues Spiel, Tabelle leeren</button><button class="soft" data-a="back">Zurück zur Tabelle</button>`, {
-    '[data-a=fresh]': () => { cfg.games = []; tidy(); savePeople(); saveCfg(); newGame(); }, '[data-a=back]': showScores
+    '[data-a=fresh]': () => { cfg.games = []; closeFinal(); tidy(); savePeople(); saveCfg(); newGame(); }, '[data-a=back]': showScores
   });
   confetti();
 }

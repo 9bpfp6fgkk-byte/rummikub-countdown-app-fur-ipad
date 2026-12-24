@@ -231,3 +231,18 @@ tfoot{border-top:4px solid var(--ink)}tfoot td{font-weight:800;font-size:27px}
 #slots>*,#roster .choose{font-size:19px}#roster .choose{gap:9px;padding-left:8px}#roster .edit{flex-basis:40px}#slots button{gap:8px}#slots i{padding:0}
 #home{position:absolute;left:calc(var(--u)*1.5);top:calc(var(--u)*1.5);width:calc(var(--u)*11.5);height:calc(var(--u)*11.5);min-width:44px;min-height:44px;border-radius:50%;background:#0004;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:max(10px,calc(var(--u)*2.6));font-weight:700;line-height:1}
 #home svg{width:46%;height:46%}
+#top{gap:8px}#top button{padding:11px 15px}#top #awards{background:var(--gold)}#steps button{padding:11px 15px}#setup header{gap:14px 18px}
+.awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;text-align:left}
+.awards article{background:#fff;border-radius:20px;padding:16px 18px;display:grid;grid-template-columns:1fr auto;gap:12px 14px;align-items:center}
+.awards header{display:flex;align-items:center;gap:12px}
+.awards .face,.awards em{width:62px;height:62px;flex:none}
+.awards em{font-style:normal;font-weight:800;font-size:29px;display:grid;place-items:center;border-radius:50%;background:var(--table);color:#fff}
+.awards b{display:block;font-size:24px;line-height:1.1;overflow-wrap:anywhere}
+.awards header span{display:flex;align-items:center;gap:6px;font-size:17px;font-weight:600;margin-top:3px}.awards header svg{width:22px;height:18px}
+.awards dl{display:flex;gap:16px;margin:0;text-align:center}.awards dd{margin:0;font-size:32px;font-weight:800;line-height:1}.awards dt{font-size:15px}
+.medals{grid-column:1/-1;display:flex;justify-content:space-between;gap:6px}
+.medal{flex:1;max-width:54px}.medal.off{filter:grayscale(1);opacity:.25}
+.bar{grid-column:1/-1;height:12px;border-radius:9px;background:#e9dfc3;overflow:hidden}.bar i{display:block;height:100%;background:var(--gold);border-radius:9px}
+.awards small{grid-column:1/-1;font-size:17px;font-weight:600;margin-top:-4px}
+.bigmedal .medal{width:170px;max-width:none}
+@media(max-width:620px){#top button{padding:11px 6px;font-size:17px}.awards article{grid-template-columns:1fr}.awards dl{justify-content:space-around}}
