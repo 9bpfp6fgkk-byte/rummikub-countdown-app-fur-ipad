@@ -1,5 +1,5 @@
 Rummi-Uhr: Offline-App ohne Bauschritt. Alles in diesem Ordner wird so als Webseite veröffentlicht.
 Bei jeder Änderung die Versionsnummer in sw.js erhöhen, sonst zeigt das iPad die alte Version.
-Namen, Einstellungen und Kronen liegen nur auf dem Gerät (localStorage "rummi-...").
+Spielerliste, Einstellungen und Punkte liegen nur auf dem Gerät (localStorage "rummi-..."). Beim Umbau alte Daten übernehmen.
 Profilfotos und Punktetabelle liegen ebenfalls nur auf dem Gerät. Fotos der Steine werden nicht gespeichert und nicht verschickt.
 erkennung.js liest die Steine, steine.bin enthält das dafür trainierte Netz (Steinbilder: github.com/ronikobrosly/rummikub_AI, MIT-Lizenz, und selbst gezeichnete).

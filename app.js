@@ -15,13 +15,38 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('rummi-' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('rummi-' + k) : localStorage.setItem('rummi-' + k, JSON.stringify(v)); } catch { } }
 };
-const cfg = Object.assign({ count: 4, names: Array(8).fill(''), seats: null, time: 60, times: Array(8).fill(null), jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, games: [] }, store.get('cfg'));
+const cfg = Object.assign({ count: 4, who: Array(8).fill(null), seats: null, time: 60, jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, games: [] }, store.get('cfg'));
 if (!cfg.seats) cfg.seats = DEFAULT_SEATS[cfg.count].slice();
-const timeOf = i => cfg.times[i] ?? cfg.time;
 const saveCfg = () => store.set('cfg', cfg);
-const photos = Array.from({ length: 8 }, (_, i) => store.get('photo' + i));
-const face = i => photos[i] ? `<img class="face" src="${photos[i]}" alt="">` : '';
-const nameOf = i => cfg.names[i].trim() || 'Spieler ' + (i + 1);
+/* Angelegte Spieler: { id, name, time?, gone? }, Fotos liegen einzeln. cfg.who[Platz] = id oder null (Gast ohne Namen).
+   Im Spiel zählt die Platznummer 0 bis 7, in der Punktetabelle die Person. */
+let people = store.get('people');
+if (!people) { // Übernahme aus der Zeit vor der Spielerliste
+  people = [];
+  const names = cfg.names || [], ids = COLORS.map((_, i) => {
+    const pic = store.get('photo' + i), name = (names[i] || '').trim(); if (!name && !pic) return null;
+    const p = { id: 'p' + i, name: name || 'Spieler ' + (i + 1) }; if (cfg.times && cfg.times[i] != null) p.time = cfg.times[i];
+    people.push(p); store.set('face-' + p.id, pic); return p.id;
+  });
+  const id = i => ids[i] || 'g' + i;
+  cfg.who = ids.map((p, i) => i < cfg.count ? p : null);
+  cfg.games = cfg.games.map(g => ({ w: g.w == null ? null : id(g.w), pts: Object.fromEntries(Object.entries(g.pts).map(([i, v]) => [id(+i), v])) }));
+  store.set('people', people); saveCfg();
+  COLORS.forEach((_, i) => store.set('photo' + i, null)); delete cfg.names; delete cfg.times;
+}
+const savePeople = () => store.set('people', people);
+const photos = Object.fromEntries(people.map(p => [p.id, store.get('face-' + p.id)]));
+const byId = id => people.find(p => p.id === id);
+const keyOf = i => cfg.who[i] || 'g' + i;                       // Platz -> Person
+const nameFor = id => byId(id)?.name || 'Spieler ' + (+id.slice(1) + 1);
+const faceFor = id => photos[id] ? `<img class="face" src="${photos[id]}" alt="">` : '';
+const colorFor = id => { const i = COLORS.findIndex((_, i) => i < cfg.count && keyOf(i) === id); return i < 0 ? '#55514a' : COLORS[i]; };
+const face = i => faceFor(keyOf(i));
+const nameOf = i => nameFor(keyOf(i));
+const guestTimes = Array(8).fill(null);                         // eigene Zeit für Gäste, nur für heute
+const ownTime = i => (byId(cfg.who[i]) ? byId(cfg.who[i]).time : guestTimes[i]) ?? null;
+const setTime = (i, v) => { const p = byId(cfg.who[i]); if (p) { v == null ? delete p.time : p.time = v; savePeople(); } else guestTimes[i] = v; };
+const timeOf = i => ownTime(i) ?? cfg.time;
 const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 const esc = s => s.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const use = id => `<svg><use href="#i-${id}"/></svg>`;
@@ -75,12 +100,60 @@ $('#next').onclick = () => step < 2 ? showStep(step + 1) : newGame();
 
 $('#count').innerHTML = [2, 3, 4, 5, 6, 7, 8].map(n => `<button data-v="${n}">${n}</button>`).join('');
 $('#presets').innerHTML = [30, 60, 90, 120].map(n => `<button data-v="${n}">${clock(n)}</button>`).join('');
-$('#names').innerHTML = COLORS.map((c, i) => `<div class="person" style="--c:${c}"><button class="shot" data-i="${i}" aria-label="Foto von Spieler ${i + 1}"></button><input id="name${i}" maxlength="14" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="${i < 7 ? 'next' : 'done'}" placeholder="Spieler ${i + 1}" aria-label="Name von Spieler ${i + 1}"></div>`).join('');
-$$('#names input').forEach((el, i) => {
-  el.value = cfg.names[i];
-  el.oninput = () => { cfg.names[i] = el.value; saveCfg(); };
-  el.onkeydown = e => { if (e.key === 'Enter') { const n = $('#name' + (i + 1)); n && i + 1 < cfg.count ? n.focus() : el.blur(); } };
-});
+const add = id => { const i = cfg.who.findIndex((w, i) => i < cfg.count && !w); if (i < 0) return false; cfg.who[i] = id; saveCfg(); return true; };
+let full = false; // Hinweis: alle Plätze sind schon vergeben
+function toggle(id) {
+  const i = cfg.who.indexOf(id); full = false;
+  if (i >= 0) { cfg.who[i] = null; saveCfg(); } else full = !add(id);
+  refresh();
+}
+function drawPeople() {
+  const n = cfg.who.slice(0, cfg.count).filter(Boolean).length, free = cfg.count - n;
+  $('#whoHint').textContent = full ? `Schon ${cfg.count} dabei. Nimm erst jemanden heraus oder wähle oben mehr Spieler.`
+    : !free ? `Alle ${cfg.count} sind dabei.` : `Noch ${free} ${free === 1 ? 'Platz' : 'Plätze'} frei. Tippe unten auf einen Namen.`;
+  $('#whoHint').classList.toggle('alert', full);
+  $('#slots').innerHTML = Array.from({ length: cfg.count }, (_, i) => cfg.who[i]
+    ? `<button data-i="${i}" style="--c:${COLORS[i]}" aria-label="${esc(nameOf(i))} herausnehmen">${face(i)}<span>${esc(nameOf(i))}</span><i>×</i></button>`
+    : `<div>${nameOf(i)}</div>`).join('');
+  $$('#slots button').forEach(b => b.onclick = () => toggle(cfg.who[+b.dataset.i]));
+  const all = people.filter(p => !p.gone).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  $('#roster').innerHTML = all.map(p => `<div class="${cfg.who.includes(p.id) ? 'in' : ''}" style="--c:${colorFor(p.id)}"><button class="choose" data-id="${p.id}" aria-pressed="${cfg.who.includes(p.id)}">${faceFor(p.id) || `<em>${esc([...p.name][0])}</em>`}<span>${esc(p.name)}</span></button><button class="edit" data-id="${p.id}" aria-label="${esc(p.name)} ändern">${use('pencil')}</button></div>`).join('')
+    + '<button id="newPerson">+ Neuer Spieler</button>';
+  $$('#roster .choose').forEach(b => b.onclick = () => toggle(b.dataset.id));
+  $$('#roster .edit').forEach(b => b.onclick = () => editPerson(byId(b.dataset.id)));
+  $('#newPerson').onclick = () => editPerson(null);
+}
+function editPerson(p) {
+  let pic = p ? photos[p.id] : null;
+  panel(`<h2>${p ? 'Spieler ändern' : 'Neuer Spieler'}</h2><button id="portrait" aria-label="Foto aufnehmen"></button>
+    <input id="personName" maxlength="14" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" placeholder="Name" aria-label="Name"><p id="personHint"></p>
+    <button class="tile gold big" data-a="save">Speichern</button>
+    <div class="grid">${p ? '<button class="soft" data-a="del">Spieler löschen</button>' : '<button class="soft" data-a="more">Speichern und noch einen anlegen</button>'}<button class="soft" data-a="nopic">Foto löschen</button><button class="soft" data-a="back">Abbrechen</button></div>`, {
+    '[data-a=save]': () => save() && done(), '[data-a=more]': () => save() && editPerson(null), '[data-a=back]': () => done(),
+    '[data-a=nopic]': () => { pic = null; show(); }, '#portrait': () => takeFace(d => { pic = d; show(); }),
+    '[data-a=del]': b => sure(b, () => {
+      p.gone = 1; photos[p.id] = null; store.set('face-' + p.id, null); cfg.who = cfg.who.map(w => w === p.id ? null : w);
+      tidy(); savePeople(); saveCfg(); done();
+    })
+  });
+  $('#panel').classList.add('top');
+  const field = $('#personName'); field.value = p ? p.name : ''; if (!p) field.focus();
+  field.onkeydown = e => { if (e.key === 'Enter') save() && done(); };
+  const show = () => { if (!$('#portrait')) return; $('#portrait').innerHTML = pic ? `<img class="face" src="${pic}" alt="">` : `${use('camera')}<span>Foto</span>`; $('[data-a=nopic]').hidden = !pic; };
+  const done = () => { full = false; closePanel(); refresh(); return true; };
+  const save = () => {
+    const name = field.value.trim(), hint = t => { $('#personHint').textContent = t; field.focus(); return false; };
+    if (!name) return hint('Bitte gib einen Namen ein.');
+    if (people.some(q => q !== p && !q.gone && q.name.toLowerCase() === name.toLowerCase())) return hint('Diesen Namen gibt es schon.');
+    const q = p || { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) };
+    q.name = name; if (!p) people.push(q);
+    photos[q.id] = pic; store.set('face-' + q.id, pic); savePeople(); if (!p) add(q.id);
+    return true;
+  };
+  show();
+}
+// Gelöschte Spieler nur so lange behalten, wie sie noch in der Tabelle stehen
+const tidy = () => { people = people.filter(p => !p.gone || cfg.games.some(g => g.w === p.id || p.id in g.pts)); };
 function group(sel, key, change) {
   $$(sel + ' button').forEach(b => b.onclick = () => {
     cfg[key] = isNaN(b.dataset.v) ? b.dataset.v : +b.dataset.v;
@@ -88,7 +161,7 @@ function group(sel, key, change) {
     saveCfg(); refresh();
   });
 }
-group('#count', 'count', () => { cfg.seats = DEFAULT_SEATS[cfg.count].slice(); });
+group('#count', 'count', () => { cfg.seats = DEFAULT_SEATS[cfg.count].slice(); full = false; cfg.who = cfg.who.filter(Boolean).slice(0, cfg.count); while (cfg.who.length < 8) cfg.who.push(null); });
 group('#presets', 'time'); group('#mode', 'mode'); group('#flat', 'flat');
 function stepper(el, [min, max, by], get, set, text) { // Tippen = ein Schritt, Halten = schnell
   const [less, more] = el.querySelectorAll('button');
@@ -112,23 +185,20 @@ const steppers = $$('.stepper').map(el => {
   return stepper(el, LIMITS[k], () => cfg[k], v => { cfg[k] = v; refresh(); }, k === 'jokers' ? v => v + ' ×' : clock);
 });
 function editTime(p) {
-  const text = () => `${cfg.times[p] == null ? 'So viel wie alle' : 'Eigene Zeit'}`;
+  const text = () => `${ownTime(p) == null ? 'So viel wie alle' : 'Eigene Zeit'}`;
   panel(`<h2>${face(p)}${esc(nameOf(p))}</h2><p>Zeit für jeden Zug</p><div class="stepper" id="own"><button aria-label="Weniger Zeit">−</button><output></output><button aria-label="Mehr Zeit">+</button></div><p id="ownHint"></p>
     <button class="tile gold big" data-a="ok">Fertig</button><button class="soft" data-a="same">Wieder wie alle (${clock(cfg.time)})</button>`, {
-    '[data-a=ok]': () => { saveCfg(); closePanel(); refresh(); }, '[data-a=same]': () => { cfg.times[p] = null; saveCfg(); closePanel(); refresh(); }
+    '[data-a=ok]': () => { saveCfg(); closePanel(); refresh(); }, '[data-a=same]': () => { setTime(p, null); closePanel(); refresh(); }
   });
-  stepper($('#own'), LIMITS.time, () => timeOf(p), v => { cfg.times[p] = v; $('#ownHint').textContent = text(); }, clock);
+  stepper($('#own'), LIMITS.time, () => timeOf(p), v => { setTime(p, v); $('#ownHint').textContent = text(); }, clock);
   $('#ownHint').textContent = text();
 }
 function refresh() {
   const mark = (sel, key) => $$(sel + ' button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(cfg[key])));
   mark('#count', 'count'); mark('#presets', 'time'); mark('#mode', 'mode'); mark('#flat', 'flat');
-  $$('#names .person').forEach((l, i) => {
-    l.hidden = i >= cfg.count;
-    l.querySelector('.shot').innerHTML = face(i) || use('camera');
-  });
+  drawPeople();
   if (typeof steppers !== 'undefined') steppers.forEach(f => f());
-  $('#times').innerHTML = Array.from({ length: cfg.count }, (_, i) => `<button data-p="${i}" class="${cfg.times[i] == null ? '' : 'own'}">${face(i)}<span>${esc(nameOf(i))}</span><b>${clock(timeOf(i))}</b></button>`).join('');
+  $('#times').innerHTML = Array.from({ length: cfg.count }, (_, i) => `<button data-p="${i}" class="${ownTime(i) == null ? '' : 'own'}">${face(i)}<span>${esc(nameOf(i))}</span><b>${clock(timeOf(i))}</b></button>`).join('');
   $$('#times button').forEach(b => b.onclick = () => editTime(+b.dataset.p));
   $('#bonusField').hidden = !cfg.jokers;
 }
@@ -280,7 +350,7 @@ function layout() {
     const s = SLOTS[cfg.seats[p]], upright = s.side % 2 === 1 && !cfg.flat, room = (w / u - 68) / 2, narrow = upright && room < 32;
     const along = s.off * 16.5 * u * mid(s.side), edge = (upright ? (narrow ? 7.8 : 16) : 7.6) * u;
     const x = s.side === 1 ? edge : s.side === 3 ? w - edge : w / 2 + along, y = s.side === 2 ? edge : s.side === 0 ? h - edge : h / 2 + along * (narrow ? .9 : 1);
-    const nm = nameOf(p), pic = !!photos[p], long = pic ? Math.max(...nm.split(' ').map(x => x.length)) : nm.length, fs = Math.min(pic && nm.includes(' ') ? 3.6 : 5.4, (pic ? 26 : 44) / long);
+    const nm = nameOf(p), pic = !!photos[keyOf(p)], long = pic ? Math.max(...nm.split(' ').map(x => x.length)) : nm.length, fs = Math.min(pic && nm.includes(' ') ? 3.6 : 5.4, (pic ? 26 : 44) / long);
     return `<button class="seat${narrow ? ' narrow' : ''}${pic ? ' pic' : ''}" data-i="${i}" style="--c:${COLORS[p]};--fs:${narrow ? Math.min(2.9, 20 / nm.length) : fs};left:${x}px;top:${y}px;transform:rotate(${cfg.flat ? s.side * 90 : 0}deg)">${face(p)}<div><b>${esc(nm)}</b><small></small></div></button>`;
   }).join('');
   $$('.seat').forEach(s => s.onclick = () => { if (G.phase === 'pick' && !drawing) deal(+s.dataset.i); });
@@ -382,7 +452,7 @@ function celebrate() {
   const p = E.w; paint(COLORS[p]); play.win();
   panel(`${face(p) ? `<div class="hero">${face(p)}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${esc(nameOf(p))} gewinnt die Runde!</h2>
     <button class="tile gold big" data-a="count">Steine zählen</button><button class="soft" data-a="skip">Ohne Punkte weiter</button>`, {
-    '[data-a=count]': showCount, '[data-a=skip]': () => { cfg.games.push({ w: p, pts: {} }); saveCfg(); E = null; saveEval(); showScores(); }
+    '[data-a=count]': showCount, '[data-a=skip]': () => { cfg.games.push({ w: keyOf(p), pts: {} }); saveCfg(); E = null; saveEval(); showScores(); }
   });
   confetti();
 }
@@ -397,17 +467,17 @@ function showCount() {
     <button class="tile gold big" data-a="book"${all ? '' : ' disabled'}>${all ? 'In die Tabelle eintragen' : 'Es fehlen noch Steine'}</button>
     <button class="soft" data-a="skip">Ohne Punkte weiter</button>`, {
     '[data-shot]': b => shoot(+b.dataset.shot), '[data-edit]': b => showTiles(+b.dataset.edit), '[data-a=book]': book,
-    '[data-a=skip]': () => { if (E.w != null) cfg.games.push({ w: E.w, pts: {} }); saveCfg(); E = null; saveEval(); showScores(); }
+    '[data-a=skip]': () => { if (E.w != null) cfg.games.push({ w: keyOf(E.w), pts: {} }); saveCfg(); E = null; saveEval(); showScores(); }
   });
   $('#panel').classList.add('wide');
 }
 function book() {
-  // Hausregel der Familie: Jeder bekommt den Wert seiner restlichen Steine als Punkte. Am Schluss gewinnt, wer am wenigsten hat.
+  // Jeder bekommt den Wert seiner restlichen Steine als Punkte. Am Schluss gewinnt, wer am wenigsten hat.
   const pts = {}; let w = E.w;
   for (const p of losers()) pts[p] = sum(E.tiles[p]);
   if (w == null) w = losers().slice().sort((a, b) => pts[a] - pts[b] || E.tiles[a].length - E.tiles[b].length)[0];
   else pts[w] = 0;
-  cfg.games.push({ w, pts }); saveCfg(); E = null; saveEval(); play.win(); showScores();
+  cfg.games.push({ w: keyOf(w), pts: Object.fromEntries(Object.entries(pts).map(([i, v]) => [keyOf(+i), v])) }); saveCfg(); E = null; saveEval(); play.win(); showScores();
 }
 
 /* Fotografieren und Steine lesen */
@@ -480,55 +550,48 @@ function showTiles(p, found, note = '') {
 }
 
 /* Punktetabelle */
-const ranked = () => COLORS.map((_, i) => i).filter(i => cfg.games.some(g => i in g.pts));
+const ranked = () => [...new Set(cfg.games.flatMap(g => Object.keys(g.pts)))];
 function showScores() {
   paint('#1d5fc4'); stopConfetti(); drop();
-  const played = ranked(), who = COLORS.map((_, i) => i).filter(i => i < cfg.count || played.includes(i) || crowns(i)), best = Math.min(...played.map(total));
-  who.sort((a, b) => played.includes(b) - played.includes(a) || total(a) - total(b) || crowns(b) - crowns(a) || a - b);
-  panel(`<h2>Punkte</h2>${cfg.games.length ? `<p>Wer am wenigsten Punkte hat, liegt vorn.</p><div class="scroll"><table><thead><tr><th>Runde</th>${who.map(i => `<th style="--c:${COLORS[i]}">${face(i)}<span>${esc(nameOf(i))}</span></th>`).join('')}</tr></thead>
+  const played = ranked(), who = [...new Set([...COLORS.map((_, i) => keyOf(i)).slice(0, cfg.count), ...played, ...cfg.games.map(g => g.w).filter(Boolean)])], best = Math.min(...played.map(total));
+  who.sort((a, b) => played.includes(b) - played.includes(a) || total(a) - total(b) || crowns(b) - crowns(a));
+  panel(`<h2>Punkte</h2>${cfg.games.length ? `<p>Wer am wenigsten Punkte hat, liegt vorn.</p><div class="scroll"><table><thead><tr><th>Runde</th>${who.map(i => `<th style="--c:${colorFor(i)}">${faceFor(i)}<span>${esc(nameFor(i))}</span></th>`).join('')}</tr></thead>
     <tbody>${cfg.games.map((g, n) => `<tr><th>${n + 1}</th>${who.map(i => `<td>${g.w === i ? use('crown') : ''}${i in g.pts ? g.pts[i] : g.w === i ? '' : '–'}</td>`).join('')}</tr>`).join('')}</tbody>
     <tfoot><tr><th>Gesamt</th>${who.map(i => `<td${played.includes(i) && total(i) === best ? ' class="lead"' : ''}>${played.includes(i) ? total(i) : '–'}</td>`).join('')}</tr></tfoot></table></div>` : '<p>Hier stehen eure Punkte, sobald eine Runde zu Ende ist.</p>'}
     <button class="tile gold big" data-a="again">${cfg.games.length ? 'Nächste Runde' : 'Zurück'}</button>
     ${cfg.games.length ? `<div class="grid">${played.length ? '<button class="soft" data-a="final">Spiel beenden: Wer hat gewonnen?</button>' : ''}<button class="soft" data-a="setup">Einstellungen</button><button class="soft" data-a="last">Letzte Runde löschen</button><button class="soft" data-a="zero">Tabelle leeren</button></div>` : ''}`, {
     '[data-a=again]': () => cfg.games.length ? newGame() : toSetup(), '[data-a=setup]': toSetup, '[data-a=final]': finale,
-    '[data-a=last]': b => sure(b, () => cfg.games.pop()), '[data-a=zero]': b => sure(b, () => { cfg.games = []; })
+    '[data-a=last]': b => sure(b, () => { cfg.games.pop(); saveCfg(); showScores(); }), '[data-a=zero]': b => sure(b, () => { cfg.games = []; tidy(); savePeople(); saveCfg(); showScores(); })
   });
   $('#panel').classList.add('wide');
 }
 function finale() {
   const all = ranked().sort((a, b) => total(a) - total(b)), top = all.filter(i => total(i) === total(all[0])), n = total(all[0]);
-  paint(COLORS[top[0]]); play.win();
-  panel(`${top.length === 1 && face(top[0]) ? `<div class="hero">${face(top[0])}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${top.map(i => esc(nameOf(i))).join(' und ')} ${top.length > 1 ? 'gewinnen' : 'gewinnt'} das Spiel!</h2>
-    <ol>${all.map(i => `<li style="--c:${COLORS[i]}"><b>${1 + all.filter(k => total(k) < total(i)).length}.</b>${face(i)}<span>${esc(nameOf(i))}</span><b>${total(i)}</b></li>`).join('')}</ol>
+  paint(colorFor(top[0])); play.win();
+  panel(`${top.length === 1 && faceFor(top[0]) ? `<div class="hero">${faceFor(top[0])}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${top.map(i => esc(nameFor(i))).join(' und ')} ${top.length > 1 ? 'gewinnen' : 'gewinnt'} das Spiel!</h2>
+    <ol>${all.map(i => `<li style="--c:${colorFor(i)}"><b>${1 + all.filter(k => total(k) < total(i)).length}.</b>${faceFor(i)}<span>${esc(nameFor(i))}</span><b>${total(i)}</b></li>`).join('')}</ol>
     <button class="tile gold big" data-a="fresh">Neues Spiel, Tabelle leeren</button><button class="soft" data-a="back">Zurück zur Tabelle</button>`, {
-    '[data-a=fresh]': () => { cfg.games = []; saveCfg(); newGame(); }, '[data-a=back]': showScores
+    '[data-a=fresh]': () => { cfg.games = []; tidy(); savePeople(); saveCfg(); newGame(); }, '[data-a=back]': showScores
   });
   confetti();
 }
 function sure(b, go) { // erst beim zweiten Tippen löschen
-  if (b.dataset.sure) { go(); saveCfg(); showScores(); return; }
+  if (b.dataset.sure) return go();
   b.dataset.sure = 1; b.dataset.old = b.textContent; b.textContent = 'Wirklich löschen?';
   setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = b.dataset.old; } }, 4000);
 }
 
 /* Profilfotos */
-let faceFor = 0;
-const takeFace = i => { faceFor = i; const f = $('#faceShot'); f.value = ''; f.click(); };
-$$('.shot').forEach(b => b.onclick = () => {
-  const i = +b.dataset.i;
-  if (!photos[i]) return takeFace(i);
-  panel(`<div class="hero">${face(i)}</div><h2>${esc(nameOf(i))}</h2><button class="tile gold big" data-a="new">Neues Foto</button><div class="grid"><button class="soft" data-a="del">Foto löschen</button><button class="soft" data-a="back">Zurück</button></div>`, {
-    '[data-a=new]': () => { closePanel(); takeFace(i); }, '[data-a=del]': () => { photos[i] = null; store.set('photo' + i, null); closePanel(); refresh(); }, '[data-a=back]': closePanel
-  });
-});
+let gotFace = null;
+const takeFace = then => { gotFace = then; const f = $('#faceShot'); f.value = ''; f.click(); };
 $('#faceShot').onchange = async e => {
-  const file = e.target.files[0], n = faceFor; if (!file) return;
+  const file = e.target.files[0]; if (!file || !gotFace) return;
   try {
     const { i, url } = await loadImage(file), w = i.naturalWidth, h = i.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
     c.width = c.height = 320; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
     x.drawImage(i, (w - s) / 2, (h - s) * .4, s, s, 0, 0, 320, 320); URL.revokeObjectURL(url);
-    photos[n] = c.toDataURL('image/jpeg', .82); store.set('photo' + n, photos[n]); refresh();
-  } catch { panel('<h2>Das Foto ließ sich nicht öffnen</h2><p>Nimm bitte ein anderes Bild.</p><button class="tile gold big" data-a="ok">Gut</button>', { '[data-a=ok]': closePanel }); }
+    gotFace(c.toDataURL('image/jpeg', .82));
+  } catch { const h = $('#personHint'); if (h) h.textContent = 'Das Foto ließ sich nicht öffnen. Nimm bitte ein anderes Bild.'; }
 };
 $('#scores').onclick = showScores;
 
@@ -572,3 +635,4 @@ const saved = store.get('game');
 if (saved && saved.order && saved.order.length === cfg.count) { G = { ...saved, phase: 'pause' }; G.rules.times = G.rules.times || Array(8).fill(G.rules.time); openGame(); pause(); }
 else if (E) showCount();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { } // Spielerliste und Punkte dauerhaft behalten

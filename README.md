@@ -1,6 +1,6 @@
 # Rummi-Uhr
 
-Rundenuhr für Rummikub auf dem iPad, 2 bis 8 Spieler: Countdown, Joker, Profilfotos, Reststeine per Foto zählen, Punktetabelle, Spielanleitung. Läuft offline.
+Rundenuhr für Rummikub auf dem iPad, 2 bis 8 Spieler: Countdown, Joker, Spielerliste mit Fotos, Reststeine per Foto zählen, Punktetabelle, Spielanleitung. Läuft offline.
 
 - **Ohne Bauschritt:** Der Hauptordner ist die fertige Webseite. Starten: `python3 -m http.server`, dann `http://localhost:8000` öffnen.
 - **Bei jeder Änderung** die Versionsnummer in `sw.js` erhöhen, sonst zeigt das iPad die alte Version. Neue Dateien dort auch in die Liste `FILES` eintragen.
