@@ -355,6 +355,20 @@ function layout() {
   }).join('');
   $$('.seat').forEach(s => s.onclick = () => { if (G.phase === 'pick' && !drawing) deal(+s.dataset.i); });
 }
+// Auf dem iPhone ist der Bildschirm lang und schmal: Das Mittelfeld wird entlang der langen Seite größer. Auf dem iPad bleibt es quadratisch.
+function sizeConsole(turn) {
+  const st = $('#stage'), W = st.clientWidth, H = st.clientHeight, u = Math.min(W, H) / 100, ratio = Math.max(W, H) / Math.min(W, H), wide = W > H;
+  let w = 68, h = 68;
+  if (ratio > 1.6) {
+    const long = Math.min(100, 100 * ratio - (wide && !cfg.flat ? 66 : 32)), edge = G.order.some(p => SLOTS[cfg.seats[p]].side % 2 !== +wide);
+    const short = edge ? 68 : 94;
+    [w, h] = wide === (turn % 180 === 0) ? [long, short] : [short, long];
+  }
+  const c = $('#console'), f = $('#frame');
+  c.style.setProperty('--w', w); c.style.setProperty('--h', h);
+  c.classList.toggle('tall', h > 80); c.classList.toggle('broad', w > 80); f.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  f.querySelectorAll('rect').forEach(e => { e.setAttribute('x', 1); e.setAttribute('y', 1); e.setAttribute('width', w - 2); e.setAttribute('height', h - 2); });
+}
 function render() {
   const pick = waiting(), deals = G.phase === 'deal', p = G.phase === 'pick' ? -1 : player();
   $('#stage').classList.toggle('picking', pick && !deals);
@@ -370,6 +384,7 @@ function render() {
       (G.rules.jokers ? `<span>${use('joker')}${G.jokers[i]} ×</span>` : '') + (G.bank[i] ? `<span>+${clock(G.bank[i] / 1000)}</span>` : '');
   });
   const turn = p < 0 || !cfg.flat ? 0 : SLOTS[cfg.seats[p]].side * 90;
+  sizeConsole(turn);
   angle += ((turn - angle) % 360 + 540) % 360 - 180;
   $('#console').style.transform = `rotate(${angle}deg)`;
   if (!pick) {
@@ -597,13 +612,17 @@ function showTiles(p, found, note = '') {
 
 /* Punktetabelle */
 const ranked = () => [...new Set(cfg.games.flatMap(g => Object.keys(g.pts)))];
+// Punkte auf dem iPhone: ein Spieler je Zeile, die Summe immer sichtbar, ältere Runden nach rechts wischen
+const slim = (who, played, best) => `<div class="scroll"><table class="slim"><thead><tr><th>Name</th><th>Gesamt</th>${cfg.games.map((_, n) => `<th>${cfg.games.length - n}.</th>`).join('')}</tr></thead><tbody>${who.map(i =>
+  `<tr><th style="--c:${colorFor(i)}"><div>${faceFor(i)}<span>${esc(nameFor(i))}</span></div></th><td class="sum${played.includes(i) && total(i) === best ? ' lead' : ''}">${played.includes(i) ? total(i) : '–'}</td>${cfg.games.slice().reverse().map(g =>
+    `<td>${g.w === i ? use('crown') : ''}${i in g.pts ? g.pts[i] : g.w === i ? '' : '–'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 function showScores() {
   paint('#1d5fc4'); stopConfetti(); drop();
   const played = ranked(), who = [...new Set([...COLORS.map((_, i) => keyOf(i)).slice(0, cfg.count), ...played, ...cfg.games.map(g => g.w).filter(Boolean)])], best = Math.min(...played.map(total));
   who.sort((a, b) => played.includes(b) - played.includes(a) || total(a) - total(b) || crowns(b) - crowns(a));
-  panel(`<h2>Punkte</h2>${cfg.games.length ? `<p>Wer am wenigsten Punkte hat, liegt vorn.</p><div class="scroll"><table><thead><tr><th>Runde</th>${who.map(i => `<th style="--c:${colorFor(i)}">${faceFor(i)}<span>${esc(nameFor(i))}</span></th>`).join('')}</tr></thead>
+  panel(`<h2>Punkte</h2>${cfg.games.length ? `<p>Wer am wenigsten Punkte hat, liegt vorn.</p>${Math.min(innerWidth, innerHeight) <= 500 ? slim(who, played, best) : `<div class="scroll"><table><thead><tr><th>Runde</th>${who.map(i => `<th style="--c:${colorFor(i)}">${faceFor(i)}<span>${esc(nameFor(i))}</span></th>`).join('')}</tr></thead>
     <tbody>${cfg.games.map((g, n) => `<tr><th>${n + 1}</th>${who.map(i => `<td>${g.w === i ? use('crown') : ''}${i in g.pts ? g.pts[i] : g.w === i ? '' : '–'}</td>`).join('')}</tr>`).join('')}</tbody>
-    <tfoot><tr><th>Gesamt</th>${who.map(i => `<td${played.includes(i) && total(i) === best ? ' class="lead"' : ''}>${played.includes(i) ? total(i) : '–'}</td>`).join('')}</tr></tfoot></table></div>` : '<p>Hier stehen eure Punkte, sobald eine Runde zu Ende ist.</p>'}
+    <tfoot><tr><th>Gesamt</th>${who.map(i => `<td${played.includes(i) && total(i) === best ? ' class="lead"' : ''}>${played.includes(i) ? total(i) : '–'}</td>`).join('')}</tr></tfoot></table></div>`}` : '<p>Hier stehen eure Punkte, sobald eine Runde zu Ende ist.</p>'}
     <button class="tile gold big" data-a="again">${cfg.games.length ? 'Nächste Runde' : 'Zurück'}</button>
     ${cfg.games.length ? `<div class="grid">${played.length ? '<button class="soft" data-a="final">Spiel beenden: Wer hat gewonnen?</button>' : ''}<button class="soft" data-a="setup">Einstellungen</button><button class="soft" data-a="last">Letzte Runde löschen</button><button class="soft" data-a="zero">Tabelle leeren</button></div>` : ''}`, {
     '[data-a=again]': () => cfg.games.length ? newGame() : toSetup(), '[data-a=setup]': toSetup, '[data-a=final]': finale,

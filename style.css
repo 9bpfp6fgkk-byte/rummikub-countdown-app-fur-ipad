@@ -76,9 +76,9 @@ h2{font-size:27px;font-weight:700;line-height:1.15}
 /* Spiel: alles in --u, 1/100 der kurzen Seite */
 #game{position:fixed;inset:0;padding:var(--st) var(--sr) var(--sb) var(--sl)}
 #stage{position:relative;width:100%;height:100%;overflow:hidden}
-#console{position:absolute;left:50%;top:50%;width:calc(var(--u)*68);height:calc(var(--u)*68);margin:calc(var(--u)*-34);transition:transform .7s cubic-bezier(.3,1.25,.5,1);display:flex;flex-direction:column;align-items:center;padding:calc(var(--u)*4)}
+#console{position:absolute;left:50%;top:50%;width:calc(var(--u)*var(--w,68));height:calc(var(--u)*var(--h,68));margin:calc(var(--u)*var(--h,68)/-2) 0 0 calc(var(--u)*var(--w,68)/-2);transition:transform .7s cubic-bezier(.3,1.25,.5,1);display:flex;flex-direction:column;align-items:center;padding:calc(var(--u)*4)}
 #frame{position:absolute;inset:0;width:100%;height:100%}
-#frame rect{fill:none;stroke-width:3}
+#frame rect{fill:none;stroke-width:2}
 #frame .bg{fill:#0002;stroke:#0004}
 #ring{stroke:#fff!important;stroke-dasharray:100 100}
 #who{position:relative;font-size:calc(var(--u)*5.4);font-weight:700;line-height:1.15;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -246,3 +246,20 @@ tfoot{border-top:4px solid var(--ink)}tfoot td{font-weight:800;font-size:27px}
 .awards small{grid-column:1/-1;font-size:17px;font-weight:600;margin-top:-4px}
 .bigmedal .medal{width:170px;max-width:none}
 @media(max-width:620px){#top button{padding:11px 6px;font-size:17px}.awards article{grid-template-columns:1fr}.awards dl{justify-content:space-around}}
+/* iPhone */
+#overlay{padding-left:calc(var(--sl) + 16px);padding-right:calc(var(--sr) + 16px)}
+.tall #time{font-size:calc(var(--u)*24)}.tall #time.long{font-size:calc(var(--u)*18)}.tall #time.hint,.broad #time.hint{font-size:calc(var(--u)*5)}
+.tall #buttons .tile{font-size:calc(var(--u)*7)}.tall #buttons svg{width:calc(var(--u)*20);height:calc(var(--u)*20)}.tall #buttons span,.broad #buttons span{font-size:calc(var(--u)*4)}
+.broad #buttons .tile{font-size:calc(var(--u)*7.5)}
+.tall #finish{height:calc(var(--u)*12);font-size:calc(var(--u)*5)}.broad #finish{font-size:calc(var(--u)*5)}
+.tall #draw{flex:none;height:calc(var(--u)*38);margin-top:auto;margin-bottom:auto}
+.slim th,.slim td{white-space:nowrap}.slim thead th{font-size:16px;color:var(--ink);text-align:center}.slim thead th:first-child{text-align:left}
+.slim tbody th{color:var(--c);font-size:18px;font-weight:700}.slim tbody th>div{display:flex;align-items:center;gap:8px;max-width:150px;white-space:normal;overflow-wrap:break-word;line-height:1.1}
+.slim .face{width:36px;flex:none}.slim .sum{font-weight:800;font-size:24px}
+@media(max-width:620px){#setup footer{gap:10px}#setup footer button{min-height:62px}#setup #back{flex:none;padding:0 16px;font-size:19px}
+  .chip{flex-direction:column;gap:2px;padding:0 3px;font-size:13px;line-height:1.05;white-space:normal;text-align:center}.chip span{max-width:100%;overflow-wrap:anywhere}.chip:has(.face){font-size:13px;justify-content:center}
+  #panel .soft{font-size:18px;padding:6px 8px}}
+@media(max-height:500px) and (min-width:621px){#setup{gap:10px;padding-top:calc(var(--st) + 10px)}#setup h1{font-size:25px}#setup header{gap:8px 12px}#top button{padding:8px 10px;font-size:16px}#steps{padding:3px}#steps button{padding:7px 10px;font-size:16px}
+  #setup footer{padding:8px 0 calc(var(--sb) + 8px);margin-bottom:calc((var(--sb) + 18px)*-1)}#setup footer button{min-height:46px;font-size:20px}#panel{padding-top:18px}#panel h2{font-size:30px}}
+@media(max-width:620px),(max-height:500px){#table{touch-action:pan-y}}
+@media(max-width:360px){#setup{padding-left:16px;padding-right:16px}#top button{padding:11px 2px;font-size:15px}#slots button{gap:5px;padding:0 5px}#roster .face,#roster em,#slots .face{width:32px;height:32px}#slots>*,#roster .choose{font-size:15px}#roster .edit{flex-basis:32px}}
