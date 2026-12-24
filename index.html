@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Rummi-Uhr</title>
+<meta name="claude:search" content="Rundenuhr für Rummikub mit 2 bis 8 Spielern. Namen eingeben, Plätze per Drag and Drop wählen, Zeit pro Zug und Joker einstellen, Profilfotos aufnehmen, Reststeine per Foto zählen, Punktetabelle. Im Spiel liegt das iPad in der Tischmitte: großer Joker-Knopf, großer Weiter-Knopf, Countdown, Farbe des Spielers als Hintergrund. Turn timer, game clock.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rummi-Uhr">
+<meta name="theme-color" content="#1d5fc4">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-joker" viewBox="0 0 100 100">
+    <path d="M22 50C8 44 6 28 12 18c8 2 17 8 22 17 2-12 8-22 16-28 8 6 14 16 16 28 5-9 14-15 22-17 6 10 4 26-10 32z" fill="#c8202f"/>
+    <path d="M34 35C36 23 42 13 50 7c8 6 14 16 16 28l-4 15H38z" fill="#1d5fc4"/>
+    <circle cx="12" cy="17" r="6" fill="#22252b"/><circle cx="50" cy="7" r="6" fill="#22252b"/><circle cx="88" cy="17" r="6" fill="#22252b"/>
+    <path d="M22 47h56v13a28 34 0 0 1-56 0z" fill="#fff8e7" stroke="#22252b" stroke-width="4" stroke-linejoin="round"/>
+    <circle cx="39" cy="60" r="4.5" fill="#22252b"/><circle cx="61" cy="60" r="4.5" fill="#22252b"/>
+    <path d="M36 73c7 10 21 10 28 0" fill="none" stroke="#22252b" stroke-width="5" stroke-linecap="round"/>
+    <path d="M18 47h64" stroke="#22252b" stroke-width="7" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-arrow" viewBox="0 0 100 100"><path d="M14 50h66M52 20l30 30-30 30" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 100 80"><path d="M10 72 4 18l26 20L50 4l20 34 26-20-6 54z" fill="#ffc928" stroke="#22252b" stroke-width="6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cherry" viewBox="0 0 100 100"><path d="M27 58C33 38 43 20 64 8M67 56C62 40 60 24 61 8" fill="none" stroke="#0f3a38" stroke-width="7"/><path d="M58 13C44 2 24 5 15 20c14 5 32 4 43-7z" fill="#0b6b52"/><circle cx="25" cy="72" r="20" fill="#e5352b"/><circle cx="69" cy="70" r="20" fill="#e5352b"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 100 80"><path d="M12 20h18l8-12h24l8 12h18a6 6 0 0 1 6 6v42a6 6 0 0 1-6 6H12a6 6 0 0 1-6-6V26a6 6 0 0 1 6-6z" fill="currentColor"/><circle cx="50" cy="45" r="17" fill="none" stroke="var(--hole,#fff)" stroke-width="7"/></symbol>
+  <symbol id="i-clockwise" viewBox="0 0 100 100"><path d="M20 66a34 34 0 1 1 60 0" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M63 61l17 6 6-17" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<main id="setup">
+  <header>
+    <h1>Rummi-Uhr<svg aria-hidden="true"><use href="#i-cherry"/></svg></h1>
+    <div id="top"><button id="rules">Anleitung</button><button id="scores">Punkte</button></div>
+    <nav id="steps" aria-label="Schritte">
+      <button data-step="0">Spieler</button><button data-step="1">Plätze</button><button data-step="2">Regeln</button>
+    </nav>
+  </header>
+
+  <section data-page="0">
+    <h2>Wie viele spielen mit?</h2>
+    <div id="count" class="choices" role="group" aria-label="Anzahl der Spieler"></div>
+    <h2>Wie heißt ihr?</h2>
+    <div id="names"></div>
+  </section>
+
+  <section data-page="1" hidden>
+    <h2>Wer sitzt wo?</h2>
+    <p>Zieh deinen Namen auf deinen Platz. Gespielt wird im Uhrzeigersinn.</p>
+    <div id="table"><div id="cloth"><svg><use href="#i-clockwise"/></svg><span>Tisch</span></div></div>
+    <div id="flat" class="choices two" role="group" aria-label="Wo ist das iPad?">
+      <button data-v="1"><b>iPad liegt auf dem Tisch</b>Die Uhr dreht sich zu dir.</button>
+      <button data-v="0"><b>iPad steht aufrecht</b>Die Schrift bleibt gerade.</button>
+    </div>
+  </section>
+
+  <section data-page="2" hidden>
+    <h2>Zeit für jeden Zug</h2>
+    <div class="row">
+      <div class="stepper" data-key="time"><button aria-label="Weniger Zeit">−</button><output></output><button aria-label="Mehr Zeit">+</button></div>
+      <div id="presets" class="choices"></div>
+    </div>
+    <div class="field">Eigene Zeit, zum Beispiel für Kinder: Namen antippen<div id="times"></div></div>
+    <h2>Joker</h2>
+    <div class="row">
+      <label class="field">So oft darf jeder<div class="stepper" data-key="jokers"><button aria-label="Weniger Joker">−</button><output></output><button aria-label="Mehr Joker">+</button></div></label>
+      <label class="field" id="bonusField">So viel Zeit gibt es dazu<div class="stepper" data-key="bonus"><button aria-label="Weniger Joker-Zeit">−</button><output></output><button aria-label="Mehr Joker-Zeit">+</button></div></label>
+    </div>
+    <h2>Spielart</h2>
+    <div id="mode" class="choices two" role="group" aria-label="Spielart">
+      <button data-v="normal"><b>Normal</b>Jeder Zug hat gleich viel Zeit.</button>
+      <button data-v="sum"><b>Zeit sammeln</b>Was übrig bleibt, kommt beim nächsten Zug dazu.</button>
+    </div>
+  </section>
+
+  <footer><button id="back" class="tile plain">Zurück</button><button id="next" class="tile gold">Weiter</button></footer>
+</main>
+
+<main id="game" hidden>
+  <div id="stage">
+    <div id="seats"></div>
+    <div id="console">
+      <svg id="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="bg" x="1.5" y="1.5" width="97" height="97" rx="8"/><rect id="ring" x="1.5" y="1.5" width="97" height="97" rx="8" pathLength="100"/></svg>
+      <div id="who" aria-live="polite"></div>
+      <div id="time" role="timer"></div>
+      <div id="buttons">
+        <button id="joker" class="tile gold"><svg><use href="#i-joker"/></svg><b>Joker</b><span></span></button>
+        <button id="go" class="tile"><svg><use href="#i-arrow"/></svg><b>Weiter</b></button>
+      </div>
+      <button id="finish"><svg><use href="#i-crown"/></svg>Letzter Stein gelegt</button>
+      <button id="dealt" class="tile gold"><b>Alle haben 14.<br>Los geht’s!</b></button>
+      <button id="draw" class="tile gold"><svg><use href="#i-joker"/></svg><b>Lieber auslosen</b></button>
+      <div id="fly" aria-hidden="true"></div>
+    </div>
+    <button id="pause" aria-label="Pause"><svg viewBox="0 0 100 100"><path d="M34 22v56M66 22v56" stroke="currentColor" stroke-width="17" stroke-linecap="round"/></svg></button>
+  </div>
+</main>
+
+<div id="overlay" hidden><canvas id="confetti" hidden></canvas><div id="panel" role="dialog" aria-modal="true"></div></div>
+<input type="file" id="tileShot" accept="image/*" capture="environment" hidden>
+<input type="file" id="faceShot" accept="image/*" hidden>
+<script src="anleitung.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+node_modules/
+__pycache__/
+.env*
+.DS_Store
+werkzeug/erkennung/ds/
+werkzeug/erkennung/val/
+werkzeug/erkennung/*.npz
+werkzeug/erkennung/*.pkl
+werkzeug/erkennung/kontrolle*

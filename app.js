@@ -1,0 +1,574 @@
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const COLORS = ['#c8202f', '#1d5fc4', '#b95000', '#1e7a3c', '#7a3fb5', '#3a3f47', '#0b7682', '#bd2c7a'];
+// Acht Plätze im Uhrzeigersinn, von links oben an. Seite: 0 unten, 1 links, 2 oben, 3 rechts.
+const SLOTS = [
+  { side: 2, x: 37, y: 10, off: -1 }, { side: 2, x: 63, y: 10, off: 1 },
+  { side: 3, x: 88, y: 34, off: -1 }, { side: 3, x: 88, y: 66, off: 1 },
+  { side: 0, x: 63, y: 90, off: 1 }, { side: 0, x: 37, y: 90, off: -1 },
+  { side: 1, x: 12, y: 66, off: 1 }, { side: 1, x: 12, y: 34, off: -1 }];
+const DEFAULT_SEATS = { 2: [5, 1], 3: [5, 0, 2], 4: [5, 7, 1, 3], 5: [5, 7, 0, 1, 3], 6: [5, 7, 0, 1, 3, 4], 7: [5, 6, 7, 0, 1, 3, 4], 8: [5, 6, 7, 0, 1, 2, 3, 4] };
+const LIMITS = { time: [5, 3600, 5], jokers: [0, 20, 1], bonus: [5, 600, 5] };
+const HANDOVER = 900;   // ms: kurze Übergabe, die Uhr steht und doppeltes Tippen zählt nicht
+
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('rummi-' + k)); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem('rummi-' + k) : localStorage.setItem('rummi-' + k, JSON.stringify(v)); } catch { } }
+};
+const cfg = Object.assign({ count: 4, names: Array(8).fill(''), seats: null, time: 60, times: Array(8).fill(null), jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, games: [] }, store.get('cfg'));
+if (!cfg.seats) cfg.seats = DEFAULT_SEATS[cfg.count].slice();
+const timeOf = i => cfg.times[i] ?? cfg.time;
+const saveCfg = () => store.set('cfg', cfg);
+const photos = Array.from({ length: 8 }, (_, i) => store.get('photo' + i));
+const face = i => photos[i] ? `<img class="face" src="${photos[i]}" alt="">` : '';
+const nameOf = i => cfg.names[i].trim() || 'Spieler ' + (i + 1);
+const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+const esc = s => s.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const use = id => `<svg><use href="#i-${id}"/></svg>`;
+const paint = c => { document.body.style.setProperty('--table', c); $('meta[name=theme-color]').content = c; };
+
+/* ---------- Ton ---------- */
+let audio;
+function wakeAudio() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume();
+  } catch { }
+}
+addEventListener('pointerup', wakeAudio, true);
+function tone(freq, at = 0, len = .15, vol = .25, type = 'triangle') {
+  if (!cfg.sound || !audio || audio.state !== 'running') return;
+  const t = audio.currentTime + at, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + len);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len + .02);
+}
+const play = {
+  next() { tone(523, 0, .18); tone(784, .11, .28); },
+  joker() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i * .07, .22, .25, 'square')); },
+  up() { tone(196, 0, .7, .45, 'sawtooth'); tone(147, .22, .9, .45, 'sawtooth'); },
+  tick(s) { tone(s <= 3 ? 1175 : 880, 0, s <= 3 ? .16 : .07, s <= 3 ? .35 : .2); },
+  draw() { tone(700, 0, .05); },
+  win() { [523, 523, 523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, i * .14, .3, .3)); }
+};
+
+/* ---------- Bildschirm anlassen ---------- */
+let lock;
+async function keepAwake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch { } }
+function letSleep() { try { lock && lock.release(); } catch { } lock = null; }
+
+/* ---------- Einstellen ---------- */
+let step = 0, picked = null;
+function showStep(n) {
+  step = n; picked = null;
+  $$('#setup section').forEach(s => s.hidden = +s.dataset.page !== n);
+  $$('#steps button').forEach(b => +b.dataset.step === n ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
+  $('#back').hidden = n === 0;
+  $('#next').textContent = n === 2 ? 'Los geht’s' : 'Weiter';
+  if (n === 1) drawTable();
+  refresh();
+  scrollTo(0, 0);
+}
+$$('#steps button').forEach(b => b.onclick = () => showStep(+b.dataset.step));
+$('#back').onclick = () => showStep(step - 1);
+$('#next').onclick = () => step < 2 ? showStep(step + 1) : newGame();
+
+$('#count').innerHTML = [2, 3, 4, 5, 6, 7, 8].map(n => `<button data-v="${n}">${n}</button>`).join('');
+$('#presets').innerHTML = [30, 60, 90, 120].map(n => `<button data-v="${n}">${clock(n)}</button>`).join('');
+$('#names').innerHTML = COLORS.map((c, i) => `<div class="person" style="--c:${c}"><button class="shot" data-i="${i}" aria-label="Foto von Spieler ${i + 1}"></button><input id="name${i}" maxlength="14" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="${i < 7 ? 'next' : 'done'}" placeholder="Spieler ${i + 1}" aria-label="Name von Spieler ${i + 1}"></div>`).join('');
+$$('#names input').forEach((el, i) => {
+  el.value = cfg.names[i];
+  el.oninput = () => { cfg.names[i] = el.value; saveCfg(); };
+  el.onkeydown = e => { if (e.key === 'Enter') { const n = $('#name' + (i + 1)); n && i + 1 < cfg.count ? n.focus() : el.blur(); } };
+});
+function group(sel, key, change) {
+  $$(sel + ' button').forEach(b => b.onclick = () => {
+    cfg[key] = isNaN(b.dataset.v) ? b.dataset.v : +b.dataset.v;
+    if (change) change();
+    saveCfg(); refresh();
+  });
+}
+group('#count', 'count', () => { cfg.seats = DEFAULT_SEATS[cfg.count].slice(); });
+group('#presets', 'time'); group('#mode', 'mode'); group('#flat', 'flat');
+function stepper(el, [min, max, by], get, set, text) { // Tippen = ein Schritt, Halten = schnell
+  const [less, more] = el.querySelectorAll('button');
+  const show = () => { el.querySelector('output').textContent = text(get()); less.disabled = get() <= min; more.disabled = get() >= max; };
+  [less, more].forEach((b, i) => {
+    let timer, held = false;
+    const change = () => { set(Math.min(max, Math.max(min, get() + (i ? by : -by)))); show(); };
+    const stop = () => { clearTimeout(timer); saveCfg(); };
+    b.onpointerdown = () => {
+      held = false; let n = 0;
+      const again = () => { held = true; n++; change(); timer = setTimeout(again, n > 12 ? 50 : 130); };
+      timer = setTimeout(again, 450);
+    };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+    b.onclick = e => { e.preventDefault(); if (!held) change(); held = false; saveCfg(); };
+  });
+  show(); return show;
+}
+const steppers = $$('.stepper').map(el => {
+  const k = el.dataset.key;
+  return stepper(el, LIMITS[k], () => cfg[k], v => { cfg[k] = v; refresh(); }, k === 'jokers' ? v => v + ' ×' : clock);
+});
+function editTime(p) {
+  const text = () => `${cfg.times[p] == null ? 'So viel wie alle' : 'Eigene Zeit'}`;
+  panel(`<h2>${face(p)}${esc(nameOf(p))}</h2><p>Zeit für jeden Zug</p><div class="stepper" id="own"><button aria-label="Weniger Zeit">−</button><output></output><button aria-label="Mehr Zeit">+</button></div><p id="ownHint"></p>
+    <button class="tile gold big" data-a="ok">Fertig</button><button class="soft" data-a="same">Wieder wie alle (${clock(cfg.time)})</button>`, {
+    '[data-a=ok]': () => { saveCfg(); closePanel(); refresh(); }, '[data-a=same]': () => { cfg.times[p] = null; saveCfg(); closePanel(); refresh(); }
+  });
+  stepper($('#own'), LIMITS.time, () => timeOf(p), v => { cfg.times[p] = v; $('#ownHint').textContent = text(); }, clock);
+  $('#ownHint').textContent = text();
+}
+function refresh() {
+  const mark = (sel, key) => $$(sel + ' button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(cfg[key])));
+  mark('#count', 'count'); mark('#presets', 'time'); mark('#mode', 'mode'); mark('#flat', 'flat');
+  $$('#names .person').forEach((l, i) => {
+    l.hidden = i >= cfg.count;
+    l.querySelector('.shot').innerHTML = face(i) || use('camera');
+  });
+  if (typeof steppers !== 'undefined') steppers.forEach(f => f());
+  $('#times').innerHTML = Array.from({ length: cfg.count }, (_, i) => `<button data-p="${i}" class="${cfg.times[i] == null ? '' : 'own'}">${face(i)}<span>${esc(nameOf(i))}</span><b>${clock(timeOf(i))}</b></button>`).join('');
+  $$('#times button').forEach(b => b.onclick = () => editTime(+b.dataset.p));
+  $('#bonusField').hidden = !cfg.jokers;
+}
+
+/* ---------- Plätze: ziehen oder zweimal antippen ---------- */
+function drawTable() {
+  const t = $('#table');
+  t.querySelectorAll('.slot,.chip').forEach(e => e.remove());
+  SLOTS.forEach((s, i) => {
+    const d = document.createElement('div');
+    d.className = 'slot'; d.style.left = s.x + '%'; d.style.top = s.y + '%';
+    d.onpointerup = () => { if (picked != null) { moveTo(picked, i); picked = null; placeChips(); } };
+    t.append(d);
+  });
+  for (let p = 0; p < cfg.count; p++) {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.innerHTML = `${face(p)}<span>${esc(nameOf(p))}</span>`; b.style.setProperty('--c', COLORS[p]);
+    dragChip(b, p); t.append(b);
+  }
+  placeChips();
+}
+function placeChips() {
+  $$('.chip').forEach((b, p) => {
+    const s = SLOTS[cfg.seats[p]];
+    b.style.left = s.x + '%'; b.style.top = s.y + '%'; b.style.transform = '';
+    b.classList.toggle('sel', picked === p);
+  });
+}
+function moveTo(p, slot) {
+  const other = cfg.seats.indexOf(slot);
+  if (other >= 0) cfg.seats[other] = cfg.seats[p];
+  cfg.seats[p] = slot; saveCfg();
+}
+function dragChip(b, p) {
+  let start = null, moved = false, target = -1;
+  const nearest = (x, y) => {
+    let best = -1, dist = 1e9;
+    $$('.slot').forEach((s, i) => { const r = s.getBoundingClientRect(), d = Math.hypot(x - r.x - r.width / 2, y - r.y - r.height / 2); if (d < dist) { dist = d; best = i; } });
+    return best;
+  };
+  const mark = i => $$('.slot').forEach((s, k) => s.classList.toggle('over', k === i));
+  const end = drop => {
+    if (!start) return;
+    start = null; b.classList.remove('drag'); mark(-1);
+    if (moved) { if (drop && target >= 0) moveTo(p, target); picked = null; placeChips(); }
+  };
+  b.onpointerdown = e => { if (start) return; start = [e.clientX, e.clientY, e.pointerId]; moved = false; try { b.setPointerCapture(e.pointerId); } catch { } };
+  b.onpointermove = e => {
+    if (!start || e.pointerId !== start[2]) return;
+    const dx = e.clientX - start[0], dy = e.clientY - start[1];
+    if (!moved && Math.hypot(dx, dy) < 10) return;
+    moved = true; b.classList.add('drag'); b.style.transform = `translate(${dx}px,${dy}px)`;
+    mark(target = nearest(e.clientX, e.clientY));
+  };
+  // Tippen über pointerup: nach dem Ziehen verschluckt der Browser manchmal den nächsten Klick
+  b.onpointerup = () => { const tap = start && !moved; end(true); if (tap) pick(); };
+  b.onpointercancel = () => end(false);
+  b.onclick = e => { if (e.detail === 0) pick(); }; // Tastatur
+  const pick = () => {
+    if (picked == null) picked = p;
+    else { if (picked !== p) moveTo(picked, cfg.seats[p]); picked = null; }
+    placeChips();
+  };
+}
+
+/* ---------- Spiel ---------- */
+// G.phase: pick (wer fängt an) | deal (14 Steine ziehen) | hand (Übergabe) | run | pause
+let G = null, last = 0, angle = 0, shown = '', drawing = null;
+const past = [];
+const now = () => performance.now();
+
+function newGame() {
+  document.activeElement && document.activeElement.blur();
+  saveCfg(); past.length = 0;
+  const order = cfg.seats.slice(0, cfg.count).map((slot, p) => [slot, p]).sort((a, b) => a[0] - b[0]).map(a => a[1]);
+  G = { order, cur: -1, phase: 'pick', left: 0, total: 0, wait: 0, jokers: Array(8).fill(cfg.jokers), bank: Array(8).fill(0),
+    rules: { times: COLORS.map((_, i) => timeOf(i)), bonus: cfg.bonus, mode: cfg.mode, jokers: cfg.jokers } };
+  openGame();
+}
+function openGame() {
+  $('#setup').hidden = true; $('#game').hidden = false; closePanel();
+  angle = 0; keepAwake(); layout(); render(); saveGame();
+}
+const waiting = () => G.phase === 'pick' || G.phase === 'deal';
+const saveGame = () => store.set('game', G && !waiting() ? { ...G, seats: cfg.seats } : null);
+const player = () => G.order[G.cur];
+const snapshot = () => JSON.stringify({ cur: G.cur, left: G.left, total: G.total, jokers: G.jokers, bank: G.bank });
+
+function beginTurn(cur) {
+  G.cur = cur; const p = player();
+  G.left = G.total = G.rules.times[p] * 1000 + G.bank[p]; G.bank[p] = 0;
+  handOver();
+}
+function handOver() { G.phase = 'hand'; G.wait = HANDOVER; last = now(); render(); saveGame(); }
+function finishTurn(timeUp) {
+  past.push(snapshot()); if (past.length > 30) past.shift();
+  if (G.rules.mode === 'sum') G.bank[player()] = timeUp ? 0 : Math.ceil(G.left / 1000) * 1000;
+  timeUp ? play.up() : play.next();
+  beginTurn((G.cur + 1) % G.order.length);
+  if (timeUp) say('Zeit um!');
+}
+function say(text) { const f = $('#fly'); f.textContent = text; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
+
+function tick() {
+  const t = now(), dt = t - last; last = t;
+  if (!G) return;
+  if (G.phase === 'hand') { G.wait -= dt; if (G.wait <= 0) { G.phase = 'run'; showTime(); } return; }
+  if (G.phase !== 'run') return;
+  const before = Math.ceil(G.left / 1000);
+  G.left = Math.max(0, G.left - dt);
+  const sec = Math.ceil(G.left / 1000);
+  if (!sec) return finishTurn(true);
+  if (sec !== before) { if (sec <= 10) play.tick(sec); saveGame(); }
+  showTime();
+}
+setInterval(tick, 100);
+
+$('#go').onclick = () => { if (G.phase === 'run') { tick(); if (G.phase === 'run') finishTurn(false); } };
+let jokerAt = -1e9;
+$('#joker').onclick = () => {
+  if (G.phase !== 'run' || !G.jokers[player()] || now() - jokerAt < 700) return;
+  tick(); if (G.phase !== 'run') return;
+  jokerAt = now(); G.jokers[player()]--;
+  G.left += G.rules.bonus * 1000; G.total = Math.max(G.total, G.left);
+  play.joker(); say('+' + clock(G.rules.bonus)); render(); saveGame();
+  const b = $('#joker'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+};
+const deal = first => { G.phase = 'deal'; G.cur = first; play.next(); render(); };
+$('#dealt').onclick = () => { if (G.phase === 'deal') { play.next(); beginTurn(G.cur); } };
+$('#draw').onclick = () => {
+  if (drawing) return;
+  const n = G.order.length, win = Math.floor(Math.random() * n), hops = 2 * n + win;
+  let i = 0;
+  const hop = () => {
+    $$('.seat').forEach(s => s.classList.toggle('on', +s.dataset.i === i % n)); play.draw();
+    if (i++ < hops) drawing = setTimeout(hop, 60 + 240 * (i / hops) ** 3);
+    else drawing = setTimeout(() => { drawing = null; deal(win); }, 700);
+  };
+  $('#draw').disabled = true; hop();
+};
+
+function layout() {
+  if (!G) return;
+  const st = $('#stage'), w = st.clientWidth, h = st.clientHeight, u = Math.min(w, h) / 100;
+  if (!u) return;
+  st.style.setProperty('--u', u + 'px');
+  const mid = s => G.order.filter(p => SLOTS[cfg.seats[p]].side === s).length === 1 ? 0 : 1;
+  $('#seats').innerHTML = G.order.map((p, i) => {
+    const s = SLOTS[cfg.seats[p]], upright = s.side % 2 === 1 && !cfg.flat, room = (w / u - 68) / 2, narrow = upright && room < 32;
+    const along = s.off * 16.5 * u * mid(s.side), edge = (upright ? (narrow ? 7.8 : 16) : 7.6) * u;
+    const x = s.side === 1 ? edge : s.side === 3 ? w - edge : w / 2 + along, y = s.side === 2 ? edge : s.side === 0 ? h - edge : h / 2 + along * (narrow ? .9 : 1);
+    const nm = nameOf(p), pic = !!photos[p], long = pic ? Math.max(...nm.split(' ').map(x => x.length)) : nm.length, fs = Math.min(pic && nm.includes(' ') ? 3.6 : 5.4, (pic ? 26 : 44) / long);
+    return `<button class="seat${narrow ? ' narrow' : ''}${pic ? ' pic' : ''}" data-i="${i}" style="--c:${COLORS[p]};--fs:${narrow ? Math.min(2.9, 20 / nm.length) : fs};left:${x}px;top:${y}px;transform:rotate(${cfg.flat ? s.side * 90 : 0}deg)">${face(p)}<div><b>${esc(nm)}</b><small></small></div></button>`;
+  }).join('');
+  $$('.seat').forEach(s => s.onclick = () => { if (G.phase === 'pick' && !drawing) deal(+s.dataset.i); });
+}
+function render() {
+  const pick = waiting(), deals = G.phase === 'deal', p = G.phase === 'pick' ? -1 : player();
+  $('#stage').classList.toggle('picking', pick && !deals);
+  $('#buttons').hidden = pick; $('#finish').hidden = pick; $('#draw').hidden = !pick || deals; $('#dealt').hidden = !deals; $('#draw').disabled = false;
+  $('#pause').hidden = false;
+  paint(p < 0 ? '#1d5fc4' : COLORS[p]);
+  $('#who').innerHTML = deals ? 'Jeder zieht 14 Steine' : pick ? 'Wer fängt an?' : `${face(p)}<span>${esc(nameOf(p))} ist dran</span>`;
+  $('#who').style.fontSize = !pick && nameOf(p).length > 11 ? 'calc(var(--u)*4.8)' : '';
+  $$('.seat').forEach(s => {
+    const i = G.order[s.dataset.i];
+    s.classList.toggle('on', p >= 0 && +s.dataset.i === G.cur);
+    s.querySelector('small').innerHTML = pick ? '' :
+      (G.rules.jokers ? `<span>${use('joker')}${G.jokers[i]} ×</span>` : '') + (G.bank[i] ? `<span>+${clock(G.bank[i] / 1000)}</span>` : '');
+  });
+  const turn = p < 0 || !cfg.flat ? 0 : SLOTS[cfg.seats[p]].side * 90;
+  angle += ((turn - angle) % 360 + 540) % 360 - 180;
+  $('#console').style.transform = `rotate(${angle}deg)`;
+  if (!pick) {
+    const n = G.jokers[p], j = $('#joker');
+    j.hidden = !G.rules.jokers; j.disabled = !n;
+    j.querySelector('span').textContent = n ? `noch ${n} ×` : 'aufgebraucht';
+  }
+  shown = ''; showTime();
+}
+function showTime() {
+  const el = $('#time');
+  if (waiting()) {
+    el.className = 'hint';
+    el.textContent = G.phase === 'pick' ? 'Jeder zieht einen Stein. Wer die höchste Zahl hat, tippt auf seinen Namen.'
+      : (G.order.length > 4 ? 'Ihr seid mehr als 4: Nehmt das große Spiel oder zwei Spiele zusammen. ' : 'Vorher alle Steine zurücklegen und neu mischen. ') + `Dann beginnt ${nameOf(player())}.`;
+    shown = ''; $('#ring').style.strokeDasharray = '100 100'; $('#console').classList.remove('hurry'); return; }
+  const sec = Math.ceil(G.left / 1000), txt = clock(sec);
+  if (txt !== shown) { shown = txt; el.className = txt.length > 4 ? 'long' : ''; el.innerHTML = [...txt].map(c => `<i${c === ':' ? ' class="c"' : ''}>${c}</i>`).join(''); }
+  $('#ring').style.strokeDasharray = 100 * G.left / G.total + ' 100';
+  $('#console').classList.toggle('hurry', G.phase === 'run' && sec <= 10);
+}
+new ResizeObserver(() => { if (G && !$('#game').hidden) { layout(); render(); } }).observe($('#stage'));
+
+/* ---------- Pause, Ende, Sieger ---------- */
+const closePanel = () => { $('#overlay').hidden = true; stopConfetti(); };
+function panel(html, actions) {
+  $('#panel').className = ''; $('#panel').innerHTML = html; $('#overlay').hidden = false;
+  for (const [sel, fn] of Object.entries(actions)) $$('#panel ' + sel).forEach(b => b.onclick = () => fn(b));
+}
+function pause() {
+  if (!G) return;
+  if (drawing) { clearTimeout(drawing); drawing = null; render(); }
+  if (G.phase === 'hand' || G.phase === 'run') { tick(); G.phase = 'pause'; saveGame(); }
+  showTime();
+  const started = !waiting();
+  panel(`<h2>Pause</h2><button class="tile gold big" data-a="on">Weiterspielen</button>
+    <div class="grid">${started && past.length ? '<button class="soft" data-a="undo">Letzten Zug zurück</button>' : ''}<button class="soft" data-a="snd"></button><button class="soft" data-a="rules">Anleitung</button>
+    ${started ? '<button class="soft" data-a="end">Runde beenden</button>' : '<button class="soft" data-a="setup">Einstellungen</button>'}</div>`, {
+    '[data-a=on]': resume, '[data-a=undo]': undo, '[data-a=end]': askWinner, '[data-a=rules]': () => showRules(pause), '[data-a=setup]': toSetup,
+    '[data-a=snd]': b => { cfg.sound = cfg.sound ? 0 : 1; saveCfg(); label(b); play.next(); }
+  });
+  const label = b => b.textContent = cfg.sound ? 'Ton ist an' : 'Ton ist aus';
+  label($('#panel [data-a=snd]'));
+}
+$('#pause').onclick = pause;
+$('#finish').onclick = () => {
+  if (G.phase !== 'run') return;
+  tick(); if (G.phase !== 'run') return;
+  G.phase = 'pause'; saveGame(); showTime(); const p = player();
+  panel(`<h2>${face(p)}${esc(nameOf(p))}</h2><p>Hast du alle deine Steine gelegt?</p><button class="tile gold big" data-a="yes">Ja, Runde beenden</button><button class="soft" data-a="no">Nein, weiterspielen</button>`, {
+    '[data-a=yes]': () => { endGame(p); celebrate(); }, '[data-a=no]': resume
+  });
+};
+function resume() { closePanel(); keepAwake(); if (G.phase === 'pause') handOver(); }
+function undo() {
+  Object.assign(G, JSON.parse(past.pop()));
+  G.left = Math.max(G.left, 10000); G.total = Math.max(G.total, G.left); // nach „Zeit um“ gibt es noch 10 Sekunden
+  resume();
+}
+const playerButton = p => `<button class="player" data-p="${p}" style="--c:${COLORS[p]}">${face(p)}<span>${esc(nameOf(p))}</span></button>`;
+function askWinner() {
+  panel(`<h2>Wer hat alle Steine gelegt?</h2><div class="grid">${G.order.map(playerButton).join('')}</div>
+    <div class="grid"><button class="soft" data-a="none">Keiner kann mehr legen</button><button class="soft" data-a="quit">Ohne Wertung beenden</button><button class="soft" data-a="back">Doch weiterspielen</button></div>`, {
+    '.player': b => { endGame(+b.dataset.p); celebrate(); }, '[data-a=none]': () => { endGame(null); showCount(); }, '[data-a=quit]': toSetup, '[data-a=back]': resume
+  });
+}
+/* E: Auswertung nach dem Spiel. tiles[p] = Liste der Steine, 14 = Joker. Wird gesichert, falls das iPad die App beim Fotografieren schließt. */
+let E = store.get('eval');
+const JOKER = 30; // Wert des Jokers laut Spielanleitung
+const worth = k => k === 14 ? JOKER : k;
+const sum = list => list.reduce((s, k) => s + worth(k), 0);
+const saveEval = () => store.set('eval', E);
+const crowns = i => cfg.games.filter(g => g.w === i).length;
+const total = i => cfg.games.reduce((s, g) => s + (g.pts[i] || 0), 0);
+function endGame(w) {
+  E = { w, order: G.order.slice(), tiles: {} }; saveEval();
+  G = null; store.set('game', null); letSleep();
+}
+function celebrate() {
+  const p = E.w; paint(COLORS[p]); play.win();
+  panel(`${face(p) ? `<div class="hero">${face(p)}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${esc(nameOf(p))} gewinnt die Runde!</h2>
+    <button class="tile gold big" data-a="count">Steine zählen</button><button class="soft" data-a="skip">Ohne Punkte weiter</button>`, {
+    '[data-a=count]': showCount, '[data-a=skip]': () => { cfg.games.push({ w: p, pts: {} }); saveCfg(); E = null; saveEval(); showScores(); }
+  });
+  confetti();
+}
+const losers = () => E.order.filter(p => p !== E.w);
+function showCount() {
+  stopConfetti(); paint('#1d5fc4'); drop();
+  const all = losers().every(p => E.tiles[p]);
+  panel(`<h2>Wer hat noch Steine?</h2><p>Fotografiert eure restlichen Steine. Der Joker zählt ${JOKER}.</p>
+    <div class="list">${losers().map(p => `<div style="--c:${COLORS[p]}">${face(p)}<b>${esc(nameOf(p))}</b>${E.tiles[p]
+      ? `<button class="done" data-edit="${p}" aria-label="${esc(nameOf(p))}: ${sum(E.tiles[p])} Punkte, ändern">${sum(E.tiles[p])}</button>`
+      : `<button class="soft" data-edit="${p}">Eintippen</button><button class="tile gold" data-shot="${p}">${use('camera')}Foto</button>`}</div>`).join('')}</div>
+    <button class="tile gold big" data-a="book"${all ? '' : ' disabled'}>${all ? 'In die Tabelle eintragen' : 'Es fehlen noch Steine'}</button>
+    <button class="soft" data-a="skip">Ohne Punkte weiter</button>`, {
+    '[data-shot]': b => shoot(+b.dataset.shot), '[data-edit]': b => showTiles(+b.dataset.edit), '[data-a=book]': book,
+    '[data-a=skip]': () => { if (E.w != null) cfg.games.push({ w: E.w, pts: {} }); saveCfg(); E = null; saveEval(); showScores(); }
+  });
+  $('#panel').classList.add('wide');
+}
+function book() {
+  // Hausregel der Familie: Jeder bekommt den Wert seiner restlichen Steine als Punkte. Am Schluss gewinnt, wer am wenigsten hat.
+  const pts = {}; let w = E.w;
+  for (const p of losers()) pts[p] = sum(E.tiles[p]);
+  if (w == null) w = losers().slice().sort((a, b) => pts[a] - pts[b] || E.tiles[a].length - E.tiles[b].length)[0];
+  else pts[w] = 0;
+  cfg.games.push({ w, pts }); saveCfg(); E = null; saveEval(); play.win(); showScores();
+}
+
+/* Fotografieren und Steine lesen */
+let shotFor = null, pic = null, reader = null;
+const drop = () => { if (pic) URL.revokeObjectURL(pic.url); pic = null; };
+function shoot(p) { shotFor = p; const f = $('#tileShot'); f.value = ''; f.click(); }
+function loadImage(file) {
+  return new Promise((ok, no) => { const i = new Image(), url = URL.createObjectURL(file); i.onload = () => ok({ i, url }); i.onerror = () => { URL.revokeObjectURL(url); no(new Error('Bild')); }; i.src = url; });
+}
+function shrink(img, max) {
+  const f = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * f); c.height = Math.round(img.naturalHeight * f);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height); return c;
+}
+async function readTiles(canvas) {
+  const image = await createImageBitmap(canvas);
+  return new Promise((ok, no) => {
+    try { reader = reader || new Worker('erkennung.js'); } catch (e) { return no(e); }
+    const late = setTimeout(() => { reader.terminate(); reader = null; no(new Error('Zeit')); }, 45000);
+    reader.onmessage = e => { clearTimeout(late); e.data.error ? no(new Error(e.data.error)) : ok(e.data); };
+    reader.onerror = e => { clearTimeout(late); reader = null; no(e); };
+    reader.postMessage({ image }, [image]);
+  });
+}
+$('#tileShot').onchange = async e => {
+  const file = e.target.files[0], p = shotFor; if (!file || p == null || !E) return;
+  panel(`<h2>Ich lese die Steine</h2><svg class="crown think"><use href="#i-joker"/></svg>`, {});
+  let found = [], note = '';
+  drop();
+  try {
+    const { i, url } = await loadImage(file), c = shrink(i, 1408);
+    const r = await readTiles(c); URL.revokeObjectURL(url);
+    const t = document.createElement('canvas'), x = t.getContext('2d'), odd = r.turn % 2;
+    t.width = odd ? c.height : c.width; t.height = odd ? c.width : c.height;
+    x.translate(t.width / 2, t.height / 2); x.rotate(r.turn * Math.PI / 2); x.drawImage(c, -c.width / 2, -c.height / 2);
+    const blob = await new Promise(ok => t.toBlob(ok, 'image/jpeg', .85));
+    const row = Math.max(...r.tiles.map(a => a.t), .01) * .8; // Lesereihenfolge: Zeilen, dann von links
+    const rows = []; for (const a of r.tiles.sort((a, b) => a.y - b.y)) { const l = rows.find(l => Math.abs(l[0].y - a.y) < row); l ? l.push(a) : rows.push([a]); }
+    found = rows.flatMap(l => l.sort((a, b) => a.x - b.x));
+    pic = { url: URL.createObjectURL(blob), ratio: t.height / t.width };
+    if (!found.length) note = 'Ich habe keine Steine gefunden. Geh näher heran oder tippe sie ein.';
+  } catch (err) { note = 'Das Foto ließ sich nicht lesen. Versuch es noch einmal oder tippe die Steine ein.'; }
+  if (E) showTiles(p, found.map(a => ({ k: a.k, x: a.x, y: a.y, t: a.t, unsure: a.p < .6 })), note);
+};
+function showTiles(p, found, note = '') {
+  let list = found || (E.tiles[p] || []).map(k => ({ k }));
+  if (!found) drop();
+  const tileFace = k => k === 14 ? use('joker') : k;
+  panel(`<h2>${face(p)}${esc(nameOf(p))}</h2>
+    ${pic ? `<div class="photo"><div style="aspect-ratio:${1 / pic.ratio};--r:${1 / pic.ratio}"><img src="${pic.url}" alt="Foto der Steine"><span id="marks"></span></div></div>` : ''}
+    <p id="hint"></p><div id="rest"></div>
+    <div id="keys">${Array.from({ length: 14 }, (_, i) => `<button data-k="${i + 1}" aria-label="${i === 13 ? 'Joker' : i + 1} dazu">${tileFace(i + 1)}</button>`).join('')}</div>
+    <button class="tile gold big" data-a="ok"></button>
+    <div class="grid"><button class="soft" data-a="shot">${pic ? 'Neues Foto' : 'Foto machen'}</button><button class="soft" data-a="back">Zurück</button></div>`, {
+    '[data-k]': b => { list.push({ k: +b.dataset.k }); play.draw(); show(); },
+    '[data-a=ok]': () => { E.tiles[p] = list.map(a => a.k); saveEval(); play.next(); showCount(); },
+    '[data-a=shot]': () => shoot(p), '[data-a=back]': showCount
+  });
+  $('#panel').classList.add('wide'); if (pic) $('#panel').classList.add('withpic');
+  const show = () => {
+    const ks = list.map(a => a.k), q = list.some(a => a.unsure);
+    $('#hint').textContent = note || (list.length ? `${ks.length === 1 ? '1 Stein' : ks.length + ' Steine'}. ${q ? 'Bei „?“ bin ich unsicher. ' : ''}Falschen Stein antippen, dann ist er weg. Fehlenden unten dazutippen.` : 'Tippe unten auf deine restlichen Steine.');
+    $('#rest').innerHTML = list.map((a, i) => `<button data-n="${i}" class="${a.unsure ? 'unsure' : ''}" aria-label="${a.k === 14 ? 'Joker' : a.k} entfernen">${tileFace(a.k)}</button>`).join('');
+    $$('#rest button').forEach(b => b.onclick = () => { list.splice(+b.dataset.n, 1); note = ''; show(); });
+    if (pic) $('#marks').innerHTML = list.filter(a => a.x != null).map(a => `<i class="${a.unsure ? 'unsure' : ''}" style="left:${a.x * 100}%;top:${(a.y + a.t * .62) / pic.ratio * 100}%;--w:${a.t * 100}">${tileFace(a.k)}</i>`).join('');
+    $('[data-a=ok]').disabled = !ks.length;
+    $('[data-a=ok]').textContent = !ks.length ? 'Noch keine Steine' : sum(ks) === 1 ? '1 Punkt, stimmt' : `${sum(ks)} Punkte, stimmt`;
+  };
+  show();
+}
+
+/* Punktetabelle */
+const ranked = () => COLORS.map((_, i) => i).filter(i => cfg.games.some(g => i in g.pts));
+function showScores() {
+  paint('#1d5fc4'); stopConfetti(); drop();
+  const played = ranked(), who = COLORS.map((_, i) => i).filter(i => i < cfg.count || played.includes(i) || crowns(i)), best = Math.min(...played.map(total));
+  who.sort((a, b) => played.includes(b) - played.includes(a) || total(a) - total(b) || crowns(b) - crowns(a) || a - b);
+  panel(`<h2>Punkte</h2>${cfg.games.length ? `<p>Wer am wenigsten Punkte hat, liegt vorn.</p><div class="scroll"><table><thead><tr><th>Runde</th>${who.map(i => `<th style="--c:${COLORS[i]}">${face(i)}<span>${esc(nameOf(i))}</span></th>`).join('')}</tr></thead>
+    <tbody>${cfg.games.map((g, n) => `<tr><th>${n + 1}</th>${who.map(i => `<td>${g.w === i ? use('crown') : ''}${i in g.pts ? g.pts[i] : g.w === i ? '' : '–'}</td>`).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><th>Gesamt</th>${who.map(i => `<td${played.includes(i) && total(i) === best ? ' class="lead"' : ''}>${played.includes(i) ? total(i) : '–'}</td>`).join('')}</tr></tfoot></table></div>` : '<p>Hier stehen eure Punkte, sobald eine Runde zu Ende ist.</p>'}
+    <button class="tile gold big" data-a="again">${cfg.games.length ? 'Nächste Runde' : 'Zurück'}</button>
+    ${cfg.games.length ? `<div class="grid">${played.length ? '<button class="soft" data-a="final">Spiel beenden: Wer hat gewonnen?</button>' : ''}<button class="soft" data-a="setup">Einstellungen</button><button class="soft" data-a="last">Letzte Runde löschen</button><button class="soft" data-a="zero">Tabelle leeren</button></div>` : ''}`, {
+    '[data-a=again]': () => cfg.games.length ? newGame() : toSetup(), '[data-a=setup]': toSetup, '[data-a=final]': finale,
+    '[data-a=last]': b => sure(b, () => cfg.games.pop()), '[data-a=zero]': b => sure(b, () => { cfg.games = []; })
+  });
+  $('#panel').classList.add('wide');
+}
+function finale() {
+  const all = ranked().sort((a, b) => total(a) - total(b)), top = all.filter(i => total(i) === total(all[0])), n = total(all[0]);
+  paint(COLORS[top[0]]); play.win();
+  panel(`${top.length === 1 && face(top[0]) ? `<div class="hero">${face(top[0])}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${top.map(i => esc(nameOf(i))).join(' und ')} ${top.length > 1 ? 'gewinnen' : 'gewinnt'} das Spiel!</h2>
+    <ol>${all.map(i => `<li style="--c:${COLORS[i]}"><b>${1 + all.filter(k => total(k) < total(i)).length}.</b>${face(i)}<span>${esc(nameOf(i))}</span><b>${total(i)}</b></li>`).join('')}</ol>
+    <button class="tile gold big" data-a="fresh">Neues Spiel, Tabelle leeren</button><button class="soft" data-a="back">Zurück zur Tabelle</button>`, {
+    '[data-a=fresh]': () => { cfg.games = []; saveCfg(); newGame(); }, '[data-a=back]': showScores
+  });
+  confetti();
+}
+function sure(b, go) { // erst beim zweiten Tippen löschen
+  if (b.dataset.sure) { go(); saveCfg(); showScores(); return; }
+  b.dataset.sure = 1; b.dataset.old = b.textContent; b.textContent = 'Wirklich löschen?';
+  setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = b.dataset.old; } }, 4000);
+}
+
+/* Profilfotos */
+let faceFor = 0;
+const takeFace = i => { faceFor = i; const f = $('#faceShot'); f.value = ''; f.click(); };
+$$('.shot').forEach(b => b.onclick = () => {
+  const i = +b.dataset.i;
+  if (!photos[i]) return takeFace(i);
+  panel(`<div class="hero">${face(i)}</div><h2>${esc(nameOf(i))}</h2><button class="tile gold big" data-a="new">Neues Foto</button><div class="grid"><button class="soft" data-a="del">Foto löschen</button><button class="soft" data-a="back">Zurück</button></div>`, {
+    '[data-a=new]': () => { closePanel(); takeFace(i); }, '[data-a=del]': () => { photos[i] = null; store.set('photo' + i, null); closePanel(); refresh(); }, '[data-a=back]': closePanel
+  });
+});
+$('#faceShot').onchange = async e => {
+  const file = e.target.files[0], n = faceFor; if (!file) return;
+  try {
+    const { i, url } = await loadImage(file), w = i.naturalWidth, h = i.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
+    c.width = c.height = 320; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.drawImage(i, (w - s) / 2, (h - s) * .4, s, s, 0, 0, 320, 320); URL.revokeObjectURL(url);
+    photos[n] = c.toDataURL('image/jpeg', .82); store.set('photo' + n, photos[n]); refresh();
+  } catch { panel('<h2>Das Foto ließ sich nicht öffnen</h2><p>Nimm bitte ein anderes Bild.</p><button class="tile gold big" data-a="ok">Gut</button>', { '[data-a=ok]': closePanel }); }
+};
+$('#scores').onclick = showScores;
+
+/* Anleitung zum Nachschlagen (Text in anleitung.js) */
+function showRules(back) {
+  panel(`<h2>Spielanleitung</h2><div class="rules">${RULES.map(([t, h]) => `<details name="rules"><summary>${t}</summary><div>${h}</div></details>`).join('')}</div><button class="tile gold big" data-a="back">Zurück</button>`, { '[data-a=back]': back });
+  $('#panel').classList.add('wide');
+}
+$('#rules').onclick = () => showRules(closePanel);
+function toSetup() {
+  if (drawing) { clearTimeout(drawing); drawing = null; }
+  G = null; store.set('game', null); letSleep(); closePanel(); paint('#1d5fc4');
+  $('#game').hidden = true; $('#setup').hidden = false; refresh(); showStep(0);
+}
+let party = 0;
+function stopConfetti() { cancelAnimationFrame(party); $('#confetti').hidden = true; }
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const c = $('#confetti'), x = c.getContext('2d'); c.hidden = false;
+  const W = c.width = innerWidth, H = c.height = innerHeight, t0 = now();
+  const bits = Array.from({ length: 130 }, (_, i) => ({ x: Math.random() * W, y: -Math.random() * H, v: 2.5 + Math.random() * 4, r: Math.random() * 7, n: 1 + i % 13, c: COLORS[i % 8] }));
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '800 20px Rubik';
+  (function frame() {
+    x.clearRect(0, 0, W, H);
+    for (const b of bits) {
+      b.y += b.v; b.r += .04;
+      x.save(); x.translate(b.x, b.y); x.rotate(Math.sin(b.r)); x.fillStyle = '#d9cba6'; x.fillRect(-14, -17, 28, 38); x.fillStyle = '#fff8e7'; x.fillRect(-14, -19, 28, 36); x.fillStyle = b.c; x.fillText(b.n, 0, 0); x.restore();
+    }
+    now() - t0 < 7000 ? party = requestAnimationFrame(frame) : stopConfetti();
+  })();
+}
+
+/* ---------- Start ---------- */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (G && $('#overlay').hidden) pause(); }
+  else if (G) keepAwake();
+});
+document.addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+refresh(); showStep(0);
+const saved = store.get('game');
+if (saved && saved.order && saved.order.length === cfg.count) { G = { ...saved, phase: 'pause' }; G.rules.times = G.rules.times || Array(8).fill(G.rules.time); openGame(); pause(); }
+else if (E) showCount();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
