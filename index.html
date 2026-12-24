@@ -52,6 +52,7 @@
     <div id="slots"></div>
     <h2>Eure Spieler</h2>
     <div id="roster"></div>
+    <button id="move">Spielstand auf ein anderes Gerät übertragen</button>
   </section>
 
   <section data-page="1" hidden>
@@ -109,8 +110,10 @@
 
 <div id="overlay" hidden><canvas id="confetti" hidden></canvas><div id="panel" role="dialog" aria-modal="true"></div></div>
 <input type="file" id="tileShot" accept="image/*" capture="environment" hidden>
+<input type="file" id="moveFile" hidden>
 <input type="file" id="faceShot" accept="image/*" hidden>
 <script src="anleitung.js"></script>
 <script src="app.js"></script>
+<script src="spielstand.js"></script>
 </body>
 </html>

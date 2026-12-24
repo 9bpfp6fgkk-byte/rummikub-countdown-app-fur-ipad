@@ -15,7 +15,7 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('rummi-' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('rummi-' + k) : localStorage.setItem('rummi-' + k, JSON.stringify(v)); } catch { } }
 };
-const APP_VERSION = 7; // immer gleich der Nummer in sw.js
+const APP_VERSION = 8; // immer gleich der Nummer in sw.js
 $('#version').textContent = 'Version ' + APP_VERSION;
 const cfg = Object.assign({ count: 4, who: Array(8).fill(null), seats: null, time: 60, jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, games: [] }, store.get('cfg'));
 if (!cfg.seats) cfg.seats = DEFAULT_SEATS[cfg.count].slice();
@@ -644,9 +644,9 @@ function finale() {
   });
   confetti();
 }
-function sure(b, go) { // erst beim zweiten Tippen löschen
+function sure(b, go, ask = 'Wirklich löschen?') { // erst beim zweiten Tippen löschen
   if (b.dataset.sure) return go();
-  b.dataset.sure = 1; b.dataset.old = b.textContent; b.textContent = 'Wirklich löschen?';
+  b.dataset.sure = 1; b.dataset.old = b.textContent; b.textContent = ask;
   setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = b.dataset.old; } }, 4000);
 }
 
