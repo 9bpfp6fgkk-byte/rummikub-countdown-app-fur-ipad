@@ -3,7 +3,7 @@
 Rundenuhr für Rummikub auf iPad und iPhone, 2 bis 8 Spieler: Countdown, Joker, Spielerliste mit Fotos, Reststeine per Foto zählen, Punktetabelle, Spielanleitung. Läuft offline.
 
 - **Ohne Bauschritt:** Der Hauptordner ist die fertige Webseite. Starten: `python3 -m http.server`, dann `http://localhost:8000` öffnen.
-- **Bei jeder Änderung** die Versionsnummer in `sw.js` erhöhen, sonst zeigt das Gerät die alte Version. Neue Dateien dort auch in die Liste `FILES` eintragen.
+- **Bei jeder Änderung** die Versionsnummer in `sw.js` und `APP_VERSION` in `app.js` erhöhen, sonst zeigt das Gerät die alte Version. Neue Dateien dort auch in die Liste `FILES` eintragen.
 - **Daten** (Namen, Fotos, Punkte) liegen nur auf dem Gerät im localStorage.
 
 | Datei | Inhalt |

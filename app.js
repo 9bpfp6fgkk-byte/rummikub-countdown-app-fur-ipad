@@ -15,6 +15,8 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('rummi-' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('rummi-' + k) : localStorage.setItem('rummi-' + k, JSON.stringify(v)); } catch { } }
 };
+const APP_VERSION = 7; // immer gleich der Nummer in sw.js
+$('#version').textContent = 'Version ' + APP_VERSION;
 const cfg = Object.assign({ count: 4, who: Array(8).fill(null), seats: null, time: 60, jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, games: [] }, store.get('cfg'));
 if (!cfg.seats) cfg.seats = DEFAULT_SEATS[cfg.count].slice();
 const saveCfg = () => store.set('cfg', cfg);

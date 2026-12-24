@@ -263,3 +263,4 @@ tfoot{border-top:4px solid var(--ink)}tfoot td{font-weight:800;font-size:27px}
   #setup footer{padding:8px 0 calc(var(--sb) + 8px);margin-bottom:calc((var(--sb) + 18px)*-1)}#setup footer button{min-height:46px;font-size:20px}#panel{padding-top:18px}#panel h2{font-size:30px}}
 @media(max-width:620px),(max-height:500px){#table{touch-action:pan-y}}
 @media(max-width:360px){#setup{padding-left:16px;padding-right:16px}#top button{padding:11px 2px;font-size:15px}#slots button{gap:5px;padding:0 5px}#roster .face,#roster em,#slots .face{width:32px;height:32px}#slots>*,#roster .choose{font-size:15px}#roster .edit{flex-basis:32px}}
+#brand{position:relative}#version{position:absolute;left:1px;top:100%;font-size:13px;line-height:1;font-weight:500;color:#fff;opacity:.85;white-space:nowrap}
