@@ -3,10 +3,10 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const COLORS = ['#c8202f', '#1d5fc4', '#b95000', '#1e7a3c', '#7a3fb5', '#3a3f47', '#0b7682', '#bd2c7a'];
 // Acht Plätze im Uhrzeigersinn, von links oben an. Seite: 0 unten, 1 links, 2 oben, 3 rechts.
 const SLOTS = [
-  { side: 2, x: 37, y: 10, off: -1 }, { side: 2, x: 63, y: 10, off: 1 },
-  { side: 3, x: 88, y: 34, off: -1 }, { side: 3, x: 88, y: 66, off: 1 },
-  { side: 0, x: 63, y: 90, off: 1 }, { side: 0, x: 37, y: 90, off: -1 },
-  { side: 1, x: 12, y: 66, off: 1 }, { side: 1, x: 12, y: 34, off: -1 }];
+  { side: 2, x: 37, y: 12, off: -1 }, { side: 2, x: 63, y: 12, off: 1 },
+  { side: 3, x: 88, y: 37, off: -1 }, { side: 3, x: 88, y: 63, off: 1 },
+  { side: 0, x: 63, y: 88, off: 1 }, { side: 0, x: 37, y: 88, off: -1 },
+  { side: 1, x: 12, y: 63, off: 1 }, { side: 1, x: 12, y: 37, off: -1 }];
 const DEFAULT_SEATS = { 2: [5, 1], 3: [5, 0, 2], 4: [5, 7, 1, 3], 5: [5, 7, 0, 1, 3], 6: [5, 7, 0, 1, 3, 4], 7: [5, 6, 7, 0, 1, 3, 4], 8: [5, 6, 7, 0, 1, 2, 3, 4] };
 const LIMITS = { time: [5, 3600, 5], jokers: [0, 20, 1], bonus: [5, 600, 5], rounds: [0, 30, 1] };
 const HANDOVER = 900;   // ms: kurze Übergabe, die Uhr steht und doppeltes Tippen zählt nicht
@@ -15,7 +15,7 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('rummi-' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('rummi-' + k) : localStorage.setItem('rummi-' + k, JSON.stringify(v)); } catch { } }
 };
-const APP_VERSION = 10; // immer gleich der Nummer in sw.js
+const APP_VERSION = 11; // immer gleich der Nummer in sw.js
 $('#version').textContent = 'Version ' + APP_VERSION;
 const cfg = Object.assign({ count: 4, who: Array(8).fill(null), seats: null, time: 60, jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, rounds: 0, starter: 'free', games: [] }, store.get('cfg'));
 if (!cfg.seats) cfg.seats = DEFAULT_SEATS[cfg.count].slice();
@@ -246,7 +246,9 @@ function refresh() {
 
 /* ---------- Plätze: ziehen oder zweimal antippen ---------- */
 function drawTable() {
-  const t = $('#table');
+  const t = $('#table'), chance = cfg.mode === 'action';
+  $('#turns').textContent = chance ? 'Im Action-Modus bestimmt der Zufall, wer dran ist.' : 'Gespielt wird im Uhrzeigersinn.';
+  $('#cloth use').setAttribute('href', chance ? '#i-joker' : '#i-clockwise');
   t.querySelectorAll('.slot,.chip').forEach(e => e.remove());
   SLOTS.forEach((s, i) => {
     const d = document.createElement('div');
@@ -256,7 +258,7 @@ function drawTable() {
   });
   for (let p = 0; p < cfg.count; p++) {
     const b = document.createElement('button');
-    b.className = 'chip'; b.innerHTML = `${face(p)}<span>${esc(nameOf(p))}</span>`; b.style.setProperty('--c', COLORS[p]);
+    b.className = 'chip'; b.innerHTML = `${face(p)}<span>${esc(nameOf(p))}</span>`; b.style.setProperty('--c', COLORS[p]); b.style.setProperty('--n', Math.max(...nameOf(p).split(' ').map(w => w.length)));
     dragChip(b, p); t.append(b);
   }
   placeChips();
@@ -306,7 +308,7 @@ function dragChip(b, p) {
 }
 
 /* ---------- Spiel ---------- */
-// G.phase: pick (wer fängt an) | deal (14 Steine ziehen) | hand (Übergabe) | run | pause
+// G.phase: pick (wer fängt an) | deal (14 Steine ziehen) | raffle (Action: Zufall sucht den Nächsten) | hand (Übergabe) | run | pause
 let G = null, last = 0, angle = 0, shown = '', drawing = null;
 const past = [];
 const now = () => performance.now();
@@ -323,7 +325,7 @@ function newGame() {
   delete cfg.turn; saveCfg(); past.length = 0;
   const order = cfg.seats.slice(0, cfg.count).map((slot, p) => [slot, p]).sort((a, b) => a[0] - b[0]).map(a => a[1]);
   G = { order, cur: -1, phase: 'pick', left: 0, total: 0, wait: 0, jokers: Array(8).fill(cfg.jokers), bank: Array(8).fill(0),
-    rules: rulesNow() };
+    rules: rulesNow(), log: [], next: [] };
   const first = order.indexOf(nextStarter()); if (first >= 0) { G.cur = first; G.phase = 'deal'; }
   openGame();
 }
@@ -334,19 +336,44 @@ function openGame() {
 const waiting = () => G.phase === 'pick' || G.phase === 'deal';
 const saveGame = () => store.set('game', G && !waiting() ? { ...G, seats: cfg.seats } : null);
 const player = () => G.order[G.cur];
-const snapshot = () => JSON.stringify({ cur: G.cur, left: G.left, total: G.total, jokers: G.jokers, bank: G.bank });
+const snapshot = () => JSON.stringify({ cur: G.cur, left: G.left, total: G.total, jokers: G.jokers, bank: G.bank, turns: G.log.length });
 
-function beginTurn(cur) {
+/* Action-Modus: Der Zufall wählt den Nächsten, aber fair. Wer lange nicht dran war, hat deutlich bessere Chancen.
+   Niemand liegt mehr als zwei Züge vorn, niemand wartet länger als zwei Runden, und ab drei Spielern ist keiner zweimal direkt hintereinander dran. */
+function chance() {
+  if (G.next.length) return G.next.shift(); // nach „Letzten Zug zurück“ bleibt es bei der Auslosung
+  const n = G.order.length, turns = Array(n).fill(0), seen = Array(n).fill(-1);
+  G.log.forEach((c, i) => { turns[c]++; seen[c] = i; });
+  const wait = seen.map(i => G.log.length - i), least = Math.min(...turns), longest = Math.max(...wait);
+  if (longest >= 2 * n) return wait.indexOf(longest);
+  const luck = wait.map((w, i) => n > 2 && i === G.cur || turns[i] > least + 1 ? 0 : w * w);
+  let r = Math.random() * luck.reduce((a, b) => a + b);
+  const hit = luck.findIndex(w => (r -= w) < 0);
+  return hit < 0 ? wait.indexOf(longest) : hit;
+}
+// Lichter laufen über die Plätze, werden langsamer und bleiben nach genau ms beim Gewinner stehen
+function spin(from, win, ms, done) {
+  const n = G.order.length; let hops = Math.round(ms / 120), i = 0;
+  while ((from + hops) % n !== win) hops++;
+  const pace = Array.from({ length: hops }, (_, k) => 1 + 4 * (k / hops) ** 3), unit = ms / pace.reduce((a, b) => a + b);
+  (function hop() {
+    $$('.seat').forEach(s => s.classList.toggle('on', +s.dataset.i === (from + i) % n)); play.draw();
+    drawing = i < hops ? setTimeout(hop, pace[i++] * unit) : setTimeout(() => { drawing = null; done(); }, i ? 700 : 0);
+  })();
+}
+function beginTurn(cur, raffle) {
+  const before = G.cur; G.log.push(cur);
   G.cur = cur; const p = player();
   G.left = G.total = G.rules.times[p] * 1000 + G.bank[p]; G.bank[p] = 0;
-  handOver();
+  if (!raffle) return handOver();
+  G.phase = 'raffle'; render(); saveGame(); spin(before, cur, 1300, handOver);
 }
 function handOver() { G.phase = 'hand'; G.wait = HANDOVER; last = now(); render(); saveGame(); }
 function finishTurn(timeUp) {
   past.push(snapshot()); if (past.length > 30) past.shift();
   if (G.rules.mode === 'sum') G.bank[player()] = timeUp ? 0 : Math.ceil(G.left / 1000) * 1000;
   timeUp ? play.up() : play.next();
-  beginTurn((G.cur + 1) % G.order.length);
+  G.rules.mode === 'action' ? beginTurn(chance(), true) : beginTurn((G.cur + 1) % G.order.length);
   if (timeUp) say('Zeit um!');
 }
 function say(text) { const f = $('#fly'); f.textContent = text; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
@@ -379,14 +406,8 @@ const deal = first => { G.phase = 'deal'; G.cur = first; play.next(); render(); 
 $('#dealt').onclick = () => { if (G.phase === 'deal') { play.next(); beginTurn(G.cur); } };
 $('#draw').onclick = () => {
   if (drawing) return;
-  const n = G.order.length, win = Math.floor(Math.random() * n), hops = 2 * n + win;
-  let i = 0;
-  const hop = () => {
-    $$('.seat').forEach(s => s.classList.toggle('on', +s.dataset.i === i % n)); play.draw();
-    if (i++ < hops) drawing = setTimeout(hop, 60 + 240 * (i / hops) ** 3);
-    else drawing = setTimeout(() => { drawing = null; deal(win); }, 700);
-  };
-  $('#draw').disabled = true; hop();
+  const n = G.order.length, win = Math.floor(Math.random() * n);
+  $('#draw').disabled = true; spin(0, win, 2000 + 300 * n, () => deal(win));
 };
 
 let laid = '';
@@ -420,24 +441,25 @@ function sizeConsole(turn) {
   f.querySelectorAll('rect').forEach(e => { e.setAttribute('x', 1); e.setAttribute('y', 1); e.setAttribute('width', w - 2); e.setAttribute('height', h - 2); });
 }
 function render() {
-  const pick = waiting(), deals = G.phase === 'deal', p = G.phase === 'pick' ? -1 : player();
+  const pick = waiting(), deals = G.phase === 'deal', raffle = G.phase === 'raffle', p = G.phase === 'pick' || raffle ? -1 : player();
+  $('#console').classList.toggle('raffle', raffle);
   $('#stage').classList.toggle('picking', pick && !deals);
   $('#buttons').hidden = pick; $('#finish').hidden = pick; $('#draw').hidden = !pick || deals; $('#dealt').hidden = !deals; $('#draw').disabled = false;
   $('#pause').hidden = false;
-  paint(p < 0 ? '#1d5fc4' : COLORS[p]);
-  $('#who').innerHTML = deals ? 'Jeder zieht 14 Steine' : pick ? 'Wer fängt an?' : `${face(p)}<span>${esc(nameOf(p))} ist dran</span>`;
-  $('#who').style.fontSize = !pick && nameOf(p).length > 11 ? 'calc(var(--u)*4.8)' : '';
+  paint(raffle ? '#33277a' : p < 0 ? '#1d5fc4' : COLORS[p]);
+  $('#who').innerHTML = deals ? 'Jeder zieht 14 Steine' : pick ? 'Wer fängt an?' : raffle ? 'Wer ist dran?' : `${face(p)}<span>${esc(nameOf(p))} ist dran</span>`;
+  $('#who').style.fontSize = p >= 0 && nameOf(p).length > 11 ? 'calc(var(--u)*4.8)' : '';
   $$('.seat').forEach(s => {
     const i = G.order[s.dataset.i];
     s.classList.toggle('on', p >= 0 && +s.dataset.i === G.cur);
     s.querySelector('small').innerHTML = (photos[keyOf(i)] ? '' : badge(keyOf(i))) + (pick ? '' :
       (G.rules.jokers ? `<span>${use('joker')}${G.jokers[i]} ×</span>` : '') + (G.bank[i] ? `<span>+${clock(G.bank[i] / 1000)}</span>` : ''));
   });
-  const turn = p < 0 || !cfg.flat ? 0 : SLOTS[cfg.seats[p]].side * 90;
+  const turn = raffle ? (angle % 360 + 360) % 360 : p < 0 || !cfg.flat ? 0 : SLOTS[cfg.seats[p]].side * 90;
   sizeConsole(turn);
   angle += ((turn - angle) % 360 + 540) % 360 - 180;
   $('#console').style.transform = `rotate(${angle}deg)`;
-  if (!pick) {
+  if (p >= 0 && !pick) {
     const n = G.jokers[p], j = $('#joker');
     j.hidden = !G.rules.jokers; j.disabled = !n;
     j.querySelector('span').textContent = n ? `noch ${n} ×` : 'aufgebraucht';
@@ -452,6 +474,7 @@ function showTime() {
       : cfg.games.length && nextStarter() === player() ? `Alle Steine neu mischen. ${nameOf(player())} ${cfg.starter === 'winner' ? 'hat gewonnen' : 'hatte die meisten Punkte'} und fängt an.`
       : (G.order.length > 4 ? 'Ihr seid mehr als 4: Nehmt das große Spiel oder zwei Spiele zusammen. ' : 'Vorher alle Steine zurücklegen und neu mischen. ') + `Dann beginnt ${nameOf(player())}.`;
     shown = ''; $('#ring').style.strokeDasharray = '100 100'; $('#console').classList.remove('hurry'); return; }
+  if (G.phase === 'raffle') { el.className = ''; el.innerHTML = '<i>?</i>'; shown = ''; $('#ring').style.strokeDasharray = '100 100'; $('#console').classList.remove('hurry'); return; }
   const sec = Math.ceil(G.left / 1000), txt = clock(sec);
   if (txt !== shown) { shown = txt; el.className = txt.length > 4 ? 'long' : ''; el.innerHTML = [...txt].map(c => `<i${c === ':' ? ' class="c"' : ''}>${c}</i>`).join(''); }
   $('#ring').style.strokeDasharray = 100 * G.left / G.total + ' 100';
@@ -478,6 +501,7 @@ function panel(html, actions) {
   for (const [sel, fn] of Object.entries(actions)) $$('#panel ' + sel).forEach(b => b.onclick = () => fn(b));
 }
 function halt() { // Uhr und Auslosung anhalten
+  if (G.phase === 'raffle') { G.phase = 'pause'; saveGame(); } // wer dran ist, steht schon fest
   if (drawing) { clearTimeout(drawing); drawing = null; render(); }
   if (G.phase === 'hand' || G.phase === 'run') { tick(); G.phase = 'pause'; saveGame(); }
   showTime();
@@ -515,7 +539,7 @@ function leaveSettings() {
   closeSettings(); saveCfg();
   const more = cfg.jokers - G.rules.jokers;
   if (more) { G.jokers = G.jokers.map(j => Math.max(0, j + more)); past.length = 0; }
-  G.rules = rulesNow(); if (cfg.mode === 'normal') G.bank.fill(0);
+  G.rules = rulesNow(); if (cfg.mode !== 'sum') G.bank.fill(0);
   $('#setup').hidden = true; $('#game').hidden = false; layout(); render(); saveGame(); pause();
 }
 $('#pause').onclick = pause;
@@ -530,7 +554,8 @@ $('#finish').onclick = () => {
 };
 function resume() { closePanel(); keepAwake(); if (G.phase === 'pause') handOver(); }
 function undo() {
-  Object.assign(G, JSON.parse(past.pop()));
+  const { turns, ...old } = JSON.parse(past.pop());
+  G.next.unshift(G.cur); G.log.length = turns; Object.assign(G, old);
   G.left = Math.max(G.left, 10000); G.total = Math.max(G.total, G.left); // nach „Zeit um“ gibt es noch 10 Sekunden
   resume();
 }
@@ -846,7 +871,7 @@ document.addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT'
 refresh(); showStep(0);
 function boot() { // dort weitermachen, wo die App zuletzt war
   const saved = store.get('game');
-  if (saved && saved.order && saved.order.length === cfg.count) { G = { ...saved, phase: 'pause' }; G.rules.times = G.rules.times || Array(8).fill(G.rules.time); openGame(); pause(); }
+  if (saved && saved.order && saved.order.length === cfg.count) { G = { log: [saved.cur], next: [], ...saved, phase: 'pause' }; G.rules.times = G.rules.times || Array(8).fill(G.rules.time); openGame(); pause(); }
   else if (E) showCount();
   else if (cfg.over && cfg.games.length) finale();
   else if (cfg.games.length) showScores();

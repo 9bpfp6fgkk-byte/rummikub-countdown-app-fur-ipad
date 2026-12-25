@@ -36,7 +36,7 @@ function clean(text) {
       count: n, who: who.map((w, i) => who.indexOf(w) === i ? w : null), seats: fine ? seats : DEFAULT_SEATS[n].slice(), games,
       time: inside(c.time, LIMITS.time, 60), jokers: inside(c.jokers, LIMITS.jokers, 3), bonus: inside(c.bonus, LIMITS.bonus, 30),
       rounds: inside(c.rounds, LIMITS.rounds, 0), starter: ['winner', 'loser'].includes(c.starter) ? c.starter : 'free', ...(c.over && games.length ? { over: 1 } : {}),
-      mode: c.mode === 'sum' ? 'sum' : 'normal', flat: c.flat ? 1 : 0, sound: c.sound ? 1 : 0
+      mode: ['sum', 'action'].includes(c.mode) ? c.mode : 'normal', flat: c.flat ? 1 : 0, sound: c.sound ? 1 : 0
     }
   };
 }

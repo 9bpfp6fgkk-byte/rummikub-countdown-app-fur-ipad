@@ -57,7 +57,7 @@
 
   <section data-page="1" hidden>
     <h2>Wer sitzt wo?</h2>
-    <p>Zieh deinen Namen auf deinen Platz. Gespielt wird im Uhrzeigersinn.</p>
+    <p>Zieh deinen Namen auf deinen Platz. <span id="turns"></span></p>
     <div id="table"><div id="cloth"><svg><use href="#i-clockwise"/></svg><span>Tisch</span></div></div>
     <div id="flat" class="choices two" role="group" aria-label="Wie liegt das Gerät?">
       <button data-v="1"><b>Liegt flach auf dem Tisch</b>Die Uhr dreht sich zu dir.</button>
@@ -84,9 +84,10 @@
       <button data-v="free">Selbst wählen oder auslosen</button><button data-v="winner">Gewinner der Runde</button><button data-v="loser">Verlierer der Runde</button>
     </div>
     <h2>Spielart</h2>
-    <div id="mode" class="choices two" role="group" aria-label="Spielart">
+    <div id="mode" class="choices two modes" role="group" aria-label="Spielart">
       <button data-v="normal"><b>Normal</b>Jeder Zug hat gleich viel Zeit.</button>
       <button data-v="sum"><b>Zeit sammeln</b>Was übrig bleibt, kommt beim nächsten Zug dazu.</button>
+      <button data-v="action"><b>Action</b>Der Zufall wählt, wer dran ist. Fair für alle.</button>
     </div>
   </section>
 
