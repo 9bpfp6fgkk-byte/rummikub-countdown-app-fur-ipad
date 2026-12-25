@@ -270,7 +270,7 @@ tfoot{border-top:4px solid var(--ink)}tfoot td{font-weight:800;font-size:27px}
 #zoom[hidden]{display:none}#zoom .face,#zoom em{width:min(80vw,46vh,480px);aspect-ratio:1;border:6px solid var(--gold);cursor:default}#zoom em{display:grid;place-items:center;border-radius:50%;background:var(--c);font:800 min(34vw,20vh)/1 Rubik,sans-serif}
 #zoom b{font-size:30px}#zoom button{min-height:56px;padding:0 34px;border-radius:16px;background:var(--gold);color:var(--ink);font-size:22px;font-weight:700}
 .face[data-who]{cursor:zoom-in}
-.foot{position:sticky;bottom:calc(var(--sb)*-1);z-index:2;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;padding:14px 0 10px;margin-bottom:-10px;background:linear-gradient(#fff8e700,var(--ivory) 14px)}
+.foot{position:sticky;bottom:calc(var(--ob,var(--sb))*-1);z-index:2;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;padding:14px 0 10px;margin-bottom:-10px;background:linear-gradient(#fff8e700,var(--ivory) 14px)}
 .foot p{grid-column:1/-1}
 #panel .danger{background:#b02020;color:#fff;box-shadow:0 6px 0 #741010}
 #panel .plain{box-shadow:0 6px 0 var(--edge);background:#fff}
@@ -306,7 +306,7 @@ body:has(#setup:not([hidden])){transition:none}.ingamehint{margin-top:8px}
 .winners .hero:not(:only-child){width:130px}.winners .hero:not(:only-child) em{font-size:64px}
 #panel .ribbon{justify-self:center;background:var(--gold);color:var(--ink);font-size:24px;font-weight:800;padding:7px 30px;border-radius:99px;margin-top:6px}
 #panel.grand h2{font-size:48px;line-height:1.08}#panel.grand li:first-child{background:#ffe9a8}
-#overlay:has(.grand)::before{content:"";position:fixed;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax;background:repeating-conic-gradient(#ffc92855 0 10deg,#0000 10deg 20deg);animation:rays 50s linear infinite;pointer-events:none}
+body:has(#overlay:not([hidden])>.grand)::before{z-index:9;content:"";position:fixed;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax;background:repeating-conic-gradient(#ffc92855 0 10deg,#0000 10deg 20deg);animation:rays 50s linear infinite;pointer-events:none}
 #overlay:has(.grand){background:#0000;overflow-x:hidden}
 @keyframes rays{to{transform:rotate(1turn)}}
 @keyframes rise{0%{transform:scale(.3);opacity:0}}
@@ -314,3 +314,14 @@ body:has(#setup:not([hidden])){transition:none}.ingamehint{margin-top:8px}
 #zoom{background:#000000eb}#panel.top .grid{grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px}
 @media(max-width:620px){#panel.top{gap:12px}#panel #portrait,#portrait .face{width:108px;height:108px}#panel.top .big{min-height:70px}#personName{height:62px}}
 @media(max-width:620px){#panel.top .soft{font-size:16px;padding:6px 3px}}@media(max-width:360px){#panel.top .soft{font-size:15px}}
+/* Anzeige zum Spieler gedreht: Ränder für Dynamic Island und Bedienbalken wandern mit */
+#overlay[data-turn="90"]{--ob:var(--sl);padding:calc(var(--sr) + 16px) calc(var(--sb) + 16px) calc(var(--sl) + 16px) calc(var(--st) + 16px)}
+#overlay[data-turn="180"]{--ob:var(--st);padding:calc(var(--sb) + 16px) calc(var(--sl) + 16px) calc(var(--st) + 16px) calc(var(--sr) + 16px)}
+#overlay[data-turn="270"]{--ob:var(--sr);padding:calc(var(--sl) + 16px) calc(var(--st) + 16px) calc(var(--sr) + 16px) calc(var(--sb) + 16px)}
+.narrow #panel{padding:20px 14px}.narrow #panel h2{font-size:30px}.narrow #panel.grand h2{font-size:33px}.narrow .list>div{flex-wrap:wrap}.narrow .list b{flex:1 1 60%}
+.narrow .winners .hero:only-child{width:170px}.narrow .winners .hero:only-child em{font-size:84px}
+.low #panel{padding:16px 20px;gap:10px}.low #panel h2{font-size:28px}.low #panel .big{min-height:54px;font-size:22px}.low #panel .soft{min-height:48px;font-size:18px}
+.low .hero{width:110px;margin-top:34px}.low .hero .face{width:110px}.low .hero svg{width:64px;height:50px;left:23px;top:-34px}.low #panel .crown{width:80px;height:64px}.low .alarm{width:60px;height:54px}.low .bigmedal .medal{width:90px}
+.low #panel.grand{width:min(900px,100%);grid-template-columns:auto 1fr;column-gap:26px}.low .grand .winners{grid-row:1/span 3;padding-top:52px;align-self:start;max-width:250px}.low .grand .foot{grid-column:1/-1}.low .grand ol,.low .grand h2,.low .grand .ribbon{grid-column:2}
+.low .winners .hero:only-child{width:150px}.low .winners .hero .face{width:100%}.low .winners .hero svg{width:56%;height:44%;left:22%;top:-31%}.low .winners .hero:not(:only-child){width:88px}
+.foot:has(p){grid-template-columns:1fr}

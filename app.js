@@ -320,7 +320,7 @@ function nextStarter() {
 }
 function newGame() {
   document.activeElement && document.activeElement.blur();
-  saveCfg(); past.length = 0;
+  delete cfg.turn; saveCfg(); past.length = 0;
   const order = cfg.seats.slice(0, cfg.count).map((slot, p) => [slot, p]).sort((a, b) => a[0] - b[0]).map(a => a[1]);
   G = { order, cur: -1, phase: 'pick', left: 0, total: 0, wait: 0, jokers: Array(8).fill(cfg.jokers), bank: Array(8).fill(0),
     rules: rulesNow() };
@@ -389,11 +389,12 @@ $('#draw').onclick = () => {
   $('#draw').disabled = true; hop();
 };
 
+let laid = '';
 function layout() {
   if (!G) return;
   const st = $('#stage'), w = st.clientWidth, h = st.clientHeight, u = Math.min(w, h) / 100;
   if (!u) return;
-  st.style.setProperty('--u', u + 'px');
+  laid = w + 'x' + h; st.style.setProperty('--u', u + 'px');
   const mid = s => G.order.filter(p => SLOTS[cfg.seats[p]].side === s).length === 1 ? 0 : 1;
   $('#seats').innerHTML = G.order.map((p, i) => {
     const s = SLOTS[cfg.seats[p]], upright = s.side % 2 === 1 && !cfg.flat, room = (w / u - 68) / 2, narrow = upright && room < 32;
@@ -456,11 +457,23 @@ function showTime() {
   $('#ring').style.strokeDasharray = 100 * G.left / G.total + ' 100';
   $('#console').classList.toggle('hurry', G.phase === 'run' && sec <= 10);
 }
-new ResizeObserver(() => { if (G && !$('#game').hidden) { layout(); render(); } }).observe($('#stage'));
+new ResizeObserver(() => { // nur bei echter Größenänderung neu aufbauen, sonst geht ein Tipp auf ein Namensschild verloren
+  const st = $('#stage'); if (G && !$('#game').hidden && laid !== st.clientWidth + 'x' + st.clientHeight) { layout(); render(); }
+}).observe($('#stage'));
 
 /* ---------- Pause, Ende, Sieger ---------- */
 const closePanel = () => { $('#overlay').hidden = true; stopConfetti(); hush(); };
+/* Liegt das Gerät auf dem Tisch, bleibt die Anzeige nach der Runde bei dem Spieler, der sie beendet hat (cfg.turn, bis zur nächsten Runde). */
+const turnOf = p => cfg.flat ? SLOTS[cfg.seats[p]].side * 90 : 0;
+let aimed = 0;
+function aim(deg) {
+  aimed = deg; const o = $('#overlay'), side = deg % 180 !== 0, w = side ? innerHeight : innerWidth, h = side ? innerWidth : innerHeight;
+  o.dataset.turn = deg; o.classList.toggle('narrow', w <= 620); o.classList.toggle('low', h <= 500);
+  o.style.cssText = deg ? `inset:auto;left:50%;top:50%;width:${w}px;height:${h}px;transform:translate(-50%,-50%) rotate(${deg}deg)` : '';
+}
+addEventListener('resize', () => aim(aimed));
 function panel(html, actions) {
+  aim(G ? 0 : cfg.turn || 0);
   $('#panel').className = ''; $('#panel').innerHTML = html; $('#overlay').hidden = false;
   for (const [sel, fn] of Object.entries(actions)) $$('#panel ' + sel).forEach(b => b.onclick = () => fn(b));
 }
@@ -513,6 +526,7 @@ $('#finish').onclick = () => {
   panel(`<h2>${face(p)}${esc(nameOf(p))}</h2><p>Hast du alle deine Steine gelegt?</p><button class="tile gold big" data-a="yes">Ja, Runde beenden</button><button class="soft" data-a="no">Nein, weiterspielen</button>`, {
     '[data-a=yes]': () => { endGame(p); celebrate(); }, '[data-a=no]': resume
   });
+  aim(turnOf(p));
 };
 function resume() { closePanel(); keepAwake(); if (G.phase === 'pause') handOver(); }
 function undo() {
@@ -524,7 +538,7 @@ const playerButton = p => `<button class="player" data-p="${p}" style="--c:${COL
 function askWinner() {
   panel(`<h2>Wer hat alle Steine gelegt?</h2><div class="grid">${G.order.map(playerButton).join('')}</div>
     <div class="grid"><button class="soft" data-a="none">Keiner kann mehr legen</button><button class="soft" data-a="quit">Runde nicht werten</button><button class="soft" data-a="back">Doch weiterspielen</button></div>`, {
-    '.player': b => { endGame(+b.dataset.p); celebrate(); }, '[data-a=none]': () => { endGame(null); showCount(); }, '[data-a=quit]': () => { G = null; store.set('game', null); letSleep(); showScores(); }, '[data-a=back]': resume
+    '.player': b => { endGame(+b.dataset.p); celebrate(); }, '[data-a=none]': () => { endGame(null); showCount(); }, '[data-a=quit]': () => { cfg.turn = turnOf(player()); saveCfg(); G = null; store.set('game', null); letSleep(); showScores(); }, '[data-a=back]': resume
   });
 }
 /* E: Auswertung nach dem Spiel. tiles[p] = Liste der Steine, 14 = Joker. Wird gesichert, falls das iPad die App beim Fotografieren schließt. */
@@ -538,6 +552,7 @@ const total = i => cfg.games.reduce((s, g) => s + (g.pts[i] || 0), 0);
 // Zwischen den Runden: nichts vom Spielfeld oder von den Einstellungen im Hintergrund
 const bare = () => { $('#setup').hidden = $('#game').hidden = true; };
 function endGame(w) {
+  cfg.turn = turnOf(w ?? player()); saveCfg();
   E = { w, order: G.order.slice(), tiles: {} }; saveEval();
   G = null; store.set('game', null); letSleep();
 }
@@ -558,7 +573,7 @@ function showCount() {
     <div class="list">${losers().map(p => `<div style="--c:${COLORS[p]}">${face(p)}<b>${esc(nameOf(p))}</b>${E.tiles[p]
       ? `<button class="done" data-edit="${p}" aria-label="${esc(nameOf(p))}: ${sum(E.tiles[p])} Punkte, ändern">${sum(E.tiles[p])}</button>`
       : `<button class="soft" data-edit="${p}">Eintippen</button><button class="tile gold" data-shot="${p}">${use('camera')}Foto</button>`}</div>`).join('')}</div>
-    <button class="tile gold big" data-a="book"${all ? '' : ' disabled'}>${all ? 'In die Tabelle eintragen' : 'Es fehlen noch Steine'}</button>
+    <div class="foot"><button class="tile gold big" data-a="book"${all ? '' : ' disabled'}>${all ? 'In die Tabelle eintragen' : 'Es fehlen noch Steine'}</button></div>
     <button class="soft" data-a="skip">Ohne Punkte weiter</button>`, {
     '[data-shot]': b => shoot(+b.dataset.shot), '[data-edit]': b => showTiles(+b.dataset.edit), '[data-a=book]': book,
     '[data-a=skip]': () => { if (E.w != null) return addRound(E.w, {}); E = null; saveEval(); showScores(); }
@@ -788,7 +803,7 @@ $('#rules').onclick = () => showRules(closePanel);
 function toSetup() { // Hauptmenü: Hier ist das Spiel zu Ende und die Tabelle leer
   if (drawing) { clearTimeout(drawing); drawing = null; }
   G = null; store.set('game', null); E = null; saveEval(); letSleep();
-  cfg.games = []; delete cfg.over; closeFinal(); tidy(); savePeople(); saveCfg();
+  cfg.games = []; delete cfg.over; delete cfg.turn; closeFinal(); tidy(); savePeople(); saveCfg();
   if (inGame()) closeSettings();
   closePanel(); paint('#1d5fc4');
   $('#game').hidden = true; $('#setup').hidden = false; refresh(); showStep(0);
@@ -809,7 +824,7 @@ function stopConfetti() { cancelAnimationFrame(party); $('#confetti').hidden = t
 function confetti() {
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   const c = $('#confetti'), x = c.getContext('2d'); c.hidden = false;
-  const W = c.width = innerWidth, H = c.height = innerHeight, t0 = now();
+  const W = c.width = c.clientWidth, H = c.height = c.clientHeight, t0 = now();
   const bits = Array.from({ length: 130 }, (_, i) => ({ x: Math.random() * W, y: -Math.random() * H, v: 2.5 + Math.random() * 4, r: Math.random() * 7, n: 1 + i % 13, c: COLORS[i % 8] }));
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '800 20px Rubik';
   (function frame() {
