@@ -15,7 +15,7 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('rummi-' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('rummi-' + k) : localStorage.setItem('rummi-' + k, JSON.stringify(v)); } catch { } }
 };
-const APP_VERSION = 9; // immer gleich der Nummer in sw.js
+const APP_VERSION = 10; // immer gleich der Nummer in sw.js
 $('#version').textContent = 'Version ' + APP_VERSION;
 const cfg = Object.assign({ count: 4, who: Array(8).fill(null), seats: null, time: 60, jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, rounds: 0, starter: 'free', games: [] }, store.get('cfg'));
 if (!cfg.seats) cfg.seats = DEFAULT_SEATS[cfg.count].slice();
@@ -77,8 +77,45 @@ const play = {
   up() { tone(196, 0, .7, .45, 'sawtooth'); tone(147, .22, .9, .45, 'sawtooth'); },
   tick(s) { tone(s <= 3 ? 1175 : 880, 0, s <= 3 ? .16 : .07, s <= 3 ? .35 : .2); },
   draw() { tone(700, 0, .05); },
+  // Gesamtsieg: Fanfare, dazu leises Klatschen und Jubeln
+  grand() {
+    [[392, 0], [523, .16], [659, .32], [784, .48], [659, .72], [784, .88]].forEach(([f, at]) => { tone(f, at, .26, .26); tone(f / 2, at, .26, .12); });
+    [523, 659, 784, 1047].forEach(f => tone(f, 1.08, 1.5, .15)); crowd(.7);
+  },
   win() { [523, 523, 523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, i * .14, .3, .3)); }
 };
+
+let cheering = null;
+function hush() { // Klatschen ausblenden, sobald der Siegerbildschirm verlassen wird
+  if (!cheering) return; const { out, nodes } = cheering, t = audio.currentTime; cheering = null;
+  out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, .12); nodes.forEach(n => { try { n.stop(t + .8); } catch { } });
+}
+function crowd(at) { // alles berechnet, keine Tondatei nötig
+  if (!cfg.sound || !audio || audio.state !== 'running') return;
+  hush();
+  const sr = audio.sampleRate, len = 5, t = audio.currentTime + at, out = audio.createGain(), nodes = [];
+  const swell = s => Math.min(1, s / .5) * Math.min(1, Math.max(0, (len - s) / 2.4)); // schnell an, langsam aus
+  const claps = audio.createBuffer(1, sr * len, sr), d = claps.getChannelData(0), hiss = audio.createBuffer(1, sr * len, sr), h = hiss.getChannelData(0);
+  for (let k = 0; k < 420; k++) {
+    const s = Math.random() * (len - .1), from = Math.floor(s * sr), v = (.25 + Math.random() * .75) * swell(s), fade = sr * (.004 + Math.random() * .007);
+    for (let i = 0; i < sr * .05; i++) d[from + i] += (Math.random() * 2 - 1) * v * Math.exp(-i / fade);
+  }
+  for (let i = 0; i < h.length; i++) h[i] = (Math.random() * 2 - 1) * swell(i / sr);
+  const layer = (buf, freq, q, vol) => {
+    const n = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+    n.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol;
+    n.connect(f).connect(g).connect(out); n.start(t); nodes.push(n);
+  };
+  layer(claps, 1500, .6, .3); layer(hiss, 900, 1.4, .05);
+  const mouth = audio.createBiquadFilter(); mouth.type = 'bandpass'; mouth.frequency.value = 850; mouth.Q.value = 1.6; mouth.connect(out);
+  for (let k = 0; k < 9; k++) { // Stimmen: „Juhu“, jede etwas anders
+    const o = audio.createOscillator(), g = audio.createGain(), s = t + .1 + Math.random() * 1.3, f = 230 + Math.random() * 230, l = .7 + Math.random() * .6;
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(f, s); o.frequency.linearRampToValueAtTime(f * 1.45, s + l * .4); o.frequency.linearRampToValueAtTime(f * 1.15, s + l);
+    g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(.035, s + .12); g.gain.linearRampToValueAtTime(0, s + l);
+    o.connect(g).connect(mouth); o.start(s); o.stop(s + l + .05); nodes.push(o);
+  }
+  out.connect(audio.destination); cheering = { out, nodes };
+}
 
 /* ---------- Bildschirm anlassen ---------- */
 let lock;
@@ -121,7 +158,7 @@ function drawPeople() {
     : `<div>${nameOf(i)}</div>`).join('');
   $$('#slots button').forEach(b => b.onclick = () => toggle(cfg.who[+b.dataset.i]));
   const all = people.filter(p => !p.gone).sort((a, b) => a.name.localeCompare(b.name, 'de'));
-  $('#roster').innerHTML = all.map(p => `<div class="${cfg.who.includes(p.id) ? 'in' : ''}" style="--c:${colorFor(p.id)}"><button class="choose" data-id="${p.id}" aria-pressed="${cfg.who.includes(p.id)}">${faceFor(p.id) || `<em>${esc([...p.name][0])}</em>`}<span>${esc(p.name)}</span></button><button class="edit" data-id="${p.id}" aria-label="${esc(p.name)} ändern">${use('pencil')}</button></div>`).join('')
+  $('#roster').innerHTML = all.map(p => `<div class="${cfg.who.includes(p.id) ? 'in' : ''}" style="--c:${colorFor(p.id)}"><button class="choose" data-id="${p.id}" aria-pressed="${cfg.who.includes(p.id)}">${avatar(p.id)}<span>${esc(p.name)}</span></button><button class="edit" data-id="${p.id}" aria-label="${esc(p.name)} ändern">${use('pencil')}</button></div>`).join('')
     + '<button id="newPerson">+ Neuer Spieler</button>';
   $$('#roster .choose').forEach(b => b.onclick = () => toggle(b.dataset.id));
   $$('#roster .edit').forEach(b => b.onclick = () => editPerson(byId(b.dataset.id)));
@@ -130,7 +167,7 @@ function drawPeople() {
 function editPerson(p) {
   let pic = p ? photos[p.id] : null;
   panel(`<h2>${p ? 'Spieler ändern' : 'Neuer Spieler'}</h2><button id="portrait" aria-label="Foto aufnehmen"></button>
-    <input id="personName" maxlength="14" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" placeholder="Name" aria-label="Name"><p id="personHint"></p>
+    <input id="personName" maxlength="14" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" placeholder="Name" aria-label="Name"><p id="personHint"></p>${p ? record(p.id) : ''}
     <button class="tile gold big" data-a="save">Speichern</button>
     <div class="grid">${p ? '<button class="soft" data-a="del">Spieler löschen</button>' : '<button class="soft" data-a="more">Speichern und noch einen anlegen</button>'}<button class="soft" data-a="nopic">Foto löschen</button><button class="soft" data-a="back">Abbrechen</button></div>`, {
     '[data-a=save]': () => save() && done(), '[data-a=more]': () => save() && editPerson(null), '[data-a=back]': () => done(),
@@ -363,7 +400,7 @@ function layout() {
     const along = s.off * 16.5 * u * mid(s.side), edge = (upright ? (narrow ? 7.8 : 16) : 7.6) * u;
     const x = s.side === 1 ? edge : s.side === 3 ? w - edge : w / 2 + along, y = s.side === 2 ? edge : s.side === 0 ? h - edge : h / 2 + along * (narrow ? .9 : 1);
     const nm = nameOf(p), pic = !!photos[keyOf(p)], long = pic ? Math.max(...nm.split(' ').map(x => x.length)) : nm.length, fs = Math.min(pic && nm.includes(' ') ? 3.6 : 5.4, (pic ? 26 : 44) / long);
-    return `<button class="seat${narrow ? ' narrow' : ''}${pic ? ' pic' : ''}" data-i="${i}" style="--c:${COLORS[p]};--fs:${narrow ? Math.min(2.9, 20 / nm.length) : fs};left:${x}px;top:${y}px;transform:rotate(${cfg.flat ? s.side * 90 : 0}deg)">${face(p)}<div><b>${esc(nm)}</b><small></small></div></button>`;
+    return `<button class="seat${narrow ? ' narrow' : ''}${pic ? ' pic' : ''}" data-i="${i}" style="--c:${COLORS[p]};--fs:${narrow ? Math.min(2.9, 20 / nm.length) : fs};left:${x}px;top:${y}px;transform:rotate(${cfg.flat ? s.side * 90 : 0}deg)">${pic ? avatar(keyOf(p)) : ''}<div><b>${esc(nm)}</b><small></small></div></button>`;
   }).join('');
   $$('.seat').forEach(s => s.onclick = () => { if (G.phase === 'pick' && !drawing) deal(+s.dataset.i); });
 }
@@ -392,8 +429,8 @@ function render() {
   $$('.seat').forEach(s => {
     const i = G.order[s.dataset.i];
     s.classList.toggle('on', p >= 0 && +s.dataset.i === G.cur);
-    s.querySelector('small').innerHTML = pick ? '' :
-      (G.rules.jokers ? `<span>${use('joker')}${G.jokers[i]} ×</span>` : '') + (G.bank[i] ? `<span>+${clock(G.bank[i] / 1000)}</span>` : '');
+    s.querySelector('small').innerHTML = (photos[keyOf(i)] ? '' : badge(keyOf(i))) + (pick ? '' :
+      (G.rules.jokers ? `<span>${use('joker')}${G.jokers[i]} ×</span>` : '') + (G.bank[i] ? `<span>+${clock(G.bank[i] / 1000)}</span>` : ''));
   });
   const turn = p < 0 || !cfg.flat ? 0 : SLOTS[cfg.seats[p]].side * 90;
   sizeConsole(turn);
@@ -422,7 +459,7 @@ function showTime() {
 new ResizeObserver(() => { if (G && !$('#game').hidden) { layout(); render(); } }).observe($('#stage'));
 
 /* ---------- Pause, Ende, Sieger ---------- */
-const closePanel = () => { $('#overlay').hidden = true; stopConfetti(); };
+const closePanel = () => { $('#overlay').hidden = true; stopConfetti(); hush(); };
 function panel(html, actions) {
   $('#panel').className = ''; $('#panel').innerHTML = html; $('#overlay').hidden = false;
   for (const [sel, fn] of Object.entries(actions)) $$('#panel ' + sel).forEach(b => b.onclick = () => fn(b));
@@ -539,6 +576,18 @@ const saveLog = () => store.set('log', log);
 const AWARDS = [[1, 'Erster Sieg', '#2f9e55'], [5, 'Bronze', '#c07a3c'], [10, 'Silber', '#98a2ae'], [25, 'Gold', '#f0b400'], [50, 'Meister', '#1a9fbd'], [100, 'Legende', '#8a4bc9']];
 const wins = id => log.filter(g => g.w === id).length;
 const medal = ([n, name, color], got = true) => `<svg class="medal${got ? '' : ' off'}" viewBox="0 0 100 120" role="img" aria-label="${name}${got ? '' : ', noch offen'}"><path d="M26 4h20l12 40H40zM74 4H54L42 44h18z" fill="#c8202f"/><circle cx="50" cy="76" r="40" fill="${color}"/><circle cx="50" cy="76" r="31" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="4"/><text x="50" y="${n > 99 ? 87 : 89}" text-anchor="middle" font-size="${n > 99 ? 30 : 37}" font-weight="800" fill="#fff">${n}</text></svg>`;
+const stats = id => ({ n: log.filter(g => g.t && g.who.includes(id)).length, w: wins(id), f: log.filter(g => g.f && g.f.includes(id)).length });
+const earned = id => AWARDS.filter(a => byId(id) && wins(id) >= a[0]);
+// Kleiner Stern in der Farbe der besten Medaille
+function badge(id) {
+  const a = earned(id).pop(); if (!a) return '';
+  return `<svg class="badge" viewBox="0 0 40 40" role="img" aria-label="Medaille: ${a[1]}"><circle cx="20" cy="20" r="18" fill="${a[2]}" stroke="#fff" stroke-width="3"/><path d="M20 8.5l3.5 7.3 8 1-5.9 5.5 1.5 7.9-7.1-3.9-7.1 3.9 1.5-7.9-5.9-5.5 8-1z" fill="#fff"/></svg>`;
+}
+const avatar = id => `<i class="av">${faceFor(id) || `<em>${esc([...nameFor(id)][0])}</em>`}${badge(id)}</i>`;
+function record(id) { // Kurzfassung der Erfolge fürs Profil
+  const s = stats(id); if (!byId(id)) return '';
+  return `<div class="record">${earned(id).length ? `<div>${earned(id).map(a => medal(a)).join('')}</div>` : ''}<p>${s.n ? `${tally(s.n, 'Runde', 'Runden')} gespielt, ${s.w} gewonnen${s.f ? `<br>${s.f} × Gesamtsieger` : ''}` : 'Noch keine Runde gespielt'}</p></div>`;
+}
 function addRound(w, pts) {
   const t = Date.now(), id = keyOf(w), who = E.order.map(keyOf);
   cfg.games.push({ t, w: id, pts: Object.fromEntries(Object.entries(pts).map(([i, v]) => [keyOf(+i), v])) }); saveCfg();
@@ -553,7 +602,7 @@ function showAward(id, a) {
 }
 function showAwards(back) {
   stopConfetti(); paint('#1d5fc4');
-  const all = people.filter(p => !p.gone).map(p => ({ p, n: log.filter(g => g.t && g.who.includes(p.id)).length, w: wins(p.id), f: log.filter(g => g.f && g.f.includes(p.id)).length }))
+  const all = people.filter(p => !p.gone).map(p => ({ p, ...stats(p.id) }))
     .sort((a, b) => b.w - a.w || b.f - a.f || b.n - a.n || a.p.name.localeCompare(b.p.name, 'de'));
   panel(`<h2>Erfolge</h2>${all.length ? `<p>Medaillen gibt es für gewonnene Runden.</p><div class="awards">${all.map(({ p, n, w, f }) => {
     const k = AWARDS.findIndex(a => a[0] > w), next = AWARDS[k], from = k > 0 ? AWARDS[k - 1][0] : 0, left = next && next[0] - w;
@@ -674,11 +723,11 @@ function finale() {
   const counted = ranked().length, value = i => counted ? total(i) : -crowns(i), all = (counted ? ranked() : [...new Set([...COLORS.map((_, i) => keyOf(i)).slice(0, cfg.count), ...cfg.games.map(g => g.w).filter(Boolean)])]).sort((a, b) => value(a) - value(b));
   const top = all.filter(i => value(i) === value(all[0]));
   log = log.filter(l => !l.open); log.push({ f: top, who: all, open: 1 }); saveLog(); // zählt einmal, auch wenn die App hier neu startet
-  cfg.over = 1; saveCfg(); paint(colorFor(top[0])); play.win();
-  panel(`${top.length === 1 && faceFor(top[0]) ? `<div class="hero">${faceFor(top[0])}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${top.map(i => esc(nameFor(i))).join(' und ')} ${top.length > 1 ? 'gewinnen' : 'gewinnt'} das Spiel!</h2>
+  cfg.over = 1; saveCfg(); paint('#8f5f00'); play.grand();
+  panel(`<div class="winners">${top.map(i => `<div class="hero" style="--c:${colorFor(i)}">${faceFor(i) || `<em>${esc([...nameFor(i)][0])}</em>`}${use('crown')}</div>`).join('')}</div><p class="ribbon">Gesamtsieger</p><h2>${top.map(i => esc(nameFor(i))).join(' und ')} ${top.length > 1 ? 'gewinnen' : 'gewinnt'} das Spiel!</h2>
     <ol>${all.map(i => `<li style="--c:${colorFor(i)}"><b>${1 + all.filter(k => value(k) < value(i)).length}.</b>${faceFor(i)}<span>${esc(nameFor(i))}</span><b>${counted ? total(i) : tally(crowns(i), 'Sieg', 'Siege')}</b></li>`).join('')}</ol>
     <div class="foot"><button class="tile gold big" data-a="fresh">Neues Spiel</button></div>`, { '[data-a=fresh]': toSetup });
-  confetti();
+  $('#panel').classList.add('grand'); confetti();
 }
 function sure(b, go, ask = 'Wirklich löschen?') { // erst beim zweiten Tippen löschen
   if (b.dataset.sure) return go();
@@ -687,17 +736,48 @@ function sure(b, go, ask = 'Wirklich löschen?') { // erst beim zweiten Tippen l
 }
 
 /* Profilfotos */
-let gotFace = null;
+let gotFace = null, crop = null;
 const takeFace = then => { gotFace = then; const f = $('#faceShot'); f.value = ''; f.click(); };
 $('#faceShot').onchange = async e => {
   const file = e.target.files[0]; if (!file || !gotFace) return;
-  try {
-    const { i, url } = await loadImage(file), w = i.naturalWidth, h = i.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
-    c.width = c.height = 480; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
-    x.drawImage(i, (w - s) / 2, (h - s) * .4, s, s, 0, 0, 480, 480); URL.revokeObjectURL(url);
-    gotFace(c.toDataURL('image/jpeg', .82));
-  } catch { const h = $('#personHint'); if (h) h.textContent = 'Das Foto ließ sich nicht öffnen. Nimm bitte ein anderes Bild.'; }
+  try { const { i, url } = await loadImage(file); openCrop(i, url); }
+  catch { const h = $('#personHint'); if (h) h.textContent = 'Das Foto ließ sich nicht öffnen. Nimm bitte ein anderes Bild.'; }
 };
+/* Ausschnitt wählen. Alle Maße in Kreisdurchmessern: Der Kreis ist 1 breit, x und y sind die Verschiebung der Bildmitte. */
+function openCrop(i, url) {
+  const w = i.naturalWidth, h = i.naturalHeight, m = Math.min(w, h);
+  crop = { i, url, w: w / m, h: h / m, m, x: 0, y: .1 * (h / m - 1), z: 1, at: new Map() };
+  $('#cropbox img').src = url; $('#cropsize').value = 1; $('#crop').hidden = false; placeCrop();
+}
+function placeCrop() {
+  const c = crop, fit = (v, size) => { const r = (size * c.z - 1) / 2; return Math.min(r, Math.max(-r, v)); };
+  c.x = fit(c.x, c.w); c.y = fit(c.y, c.h);
+  const d = $('#cropbox i').getBoundingClientRect().width, s = $('#cropbox img').style;
+  s.width = c.w * c.z * d + 'px'; s.height = c.h * c.z * d + 'px'; s.transform = `translate(-50%,-50%) translate(${c.x * d}px,${c.y * d}px)`;
+}
+function zoomCrop(z) { const k = Math.min(4, Math.max(1, z)) / crop.z; crop.z *= k; crop.x *= k; crop.y *= k; $('#cropsize').value = crop.z; placeCrop(); }
+$('#cropsize').oninput = e => zoomCrop(+e.target.value);
+{
+  const box = $('#cropbox'), gap = () => { const [a, b] = [...crop.at.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  box.onpointerdown = e => { if (!crop) return; crop.at.set(e.pointerId, [e.clientX, e.clientY]); try { box.setPointerCapture(e.pointerId); } catch { } };
+  box.onpointermove = e => {
+    const old = crop && crop.at.get(e.pointerId); if (!old) return;
+    const n = crop.at.size, before = n === 2 ? gap() : 0, d = $('#cropbox i').getBoundingClientRect().width;
+    crop.at.set(e.pointerId, [e.clientX, e.clientY]);
+    crop.x += (e.clientX - old[0]) / d / n; crop.y += (e.clientY - old[1]) / d / n;
+    before ? zoomCrop(crop.z * gap() / before) : placeCrop();
+  };
+  box.onpointerup = box.onpointercancel = e => { if (crop) crop.at.delete(e.pointerId); };
+}
+function closeCrop() { URL.revokeObjectURL(crop.url); crop = null; $('#crop').hidden = true; $('#cropbox img').removeAttribute('src'); }
+$('#cropno').onclick = closeCrop;
+$('#cropok').onclick = () => {
+  const { i, m, w, h, x, y, z } = crop, c = document.createElement('canvas'), g = c.getContext('2d'), side = m / z;
+  c.width = c.height = 480; g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, 480, 480);
+  g.drawImage(i, (w / 2 - (x + .5) / z) * m, (h / 2 - (y + .5) / z) * m, side, side, 0, 0, 480, 480);
+  closeCrop(); gotFace(c.toDataURL('image/jpeg', .82));
+};
+addEventListener('resize', () => { if (crop) placeCrop(); });
 
 /* Anleitung zum Nachschlagen (Text in anleitung.js) */
 function showRules(back) {
@@ -713,12 +793,14 @@ function toSetup() { // Hauptmenü: Hier ist das Spiel zu Ende und die Tabelle l
   closePanel(); paint('#1d5fc4');
   $('#game').hidden = true; $('#setup').hidden = false; refresh(); showStep(0);
 }
-/* Profilbild antippen: groß zeigen. Ausgenommen sind Stellen, an denen der Tipp eine Person auswählt oder das Foto ändert. */
+/* Profilbild antippen: groß zeigen, mit den Erfolgen. Im Spiel geht das auch über das Namensschild.
+   Ausgenommen sind Stellen, an denen der Tipp eine Person auswählt oder das Foto ändert. */
 document.addEventListener('click', e => {
-  const f = e.target.closest && e.target.closest('.face');
-  if (!f || f.closest('#zoom,.chip,.player,#portrait') || f.closest('.seat') && G && waiting()) return;
+  const at = s => e.target.closest && e.target.closest(s), f = at('.face'), seat = at('.seat');
+  if (!f && !seat || at('#zoom,.chip,.player,#portrait') || seat && (!G || waiting())) return;
+  const id = f && f.dataset.who || seat && keyOf(G.order[seat.dataset.i]); if (!id || !f && !byId(id)) return;
   e.stopPropagation(); e.preventDefault();
-  $('#zoom img').src = f.src; $('#zoom b').textContent = f.dataset.who ? nameFor(f.dataset.who) : ''; $('#zoom').hidden = false;
+  $('#zoom').innerHTML = `${faceFor(id) || `<em style="--c:${colorFor(id)}">${esc([...nameFor(id)][0])}</em>`}<b>${esc(nameFor(id))}</b>${record(id)}<button>Schließen</button>`; $('#zoom').hidden = false;
 }, true);
 $('#zoom').onclick = () => { $('#zoom').hidden = true; };
 addEventListener('keydown', e => { if (e.key === 'Escape') $('#zoom').hidden = true; });

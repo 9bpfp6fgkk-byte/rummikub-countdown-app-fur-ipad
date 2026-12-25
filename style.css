@@ -267,7 +267,7 @@ tfoot{border-top:4px solid var(--ink)}tfoot td{font-weight:800;font-size:27px}
 #move{justify-self:start;align-self:flex-start;min-height:48px;padding:8px 18px;border-radius:14px;background:#0003;font-size:18px;font-weight:600}
 /* Foto groß, Knöpfe immer sichtbar, Warnung */
 #zoom{position:fixed;inset:0;z-index:20;background:#000c;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:calc(var(--st) + 12px) 16px calc(var(--sb) + 12px)}
-#zoom[hidden]{display:none}#zoom img{width:min(86vw,64vh,620px);aspect-ratio:1;object-fit:cover;border-radius:28px;border:6px solid var(--gold)}
+#zoom[hidden]{display:none}#zoom .face,#zoom em{width:min(80vw,46vh,480px);aspect-ratio:1;border:6px solid var(--gold);cursor:default}#zoom em{display:grid;place-items:center;border-radius:50%;background:var(--c);font:800 min(34vw,20vh)/1 Rubik,sans-serif}
 #zoom b{font-size:30px}#zoom button{min-height:56px;padding:0 34px;border-radius:16px;background:var(--gold);color:var(--ink);font-size:22px;font-weight:700}
 .face[data-who]{cursor:zoom-in}
 .foot{position:sticky;bottom:calc(var(--sb)*-1);z-index:2;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;padding:14px 0 10px;margin-bottom:-10px;background:linear-gradient(#fff8e700,var(--ivory) 14px)}
@@ -280,3 +280,37 @@ tfoot{border-top:4px solid var(--ink)}tfoot td{font-weight:800;font-size:27px}
 @media(max-width:620px){#panel .foot .big{min-height:66px;font-size:24px}.foot{gap:10px}#starter{display:grid;grid-template-columns:1fr}#starter button{min-height:52px}}
 @media(max-height:500px){#panel .foot .big{min-height:54px;font-size:22px}}
 body:has(#setup:not([hidden])){transition:none}.ingamehint{margin-top:8px}
+/* Ausschnitt fürs Profilbild */
+#crop{position:fixed;inset:0;z-index:30;background:#1b1d22;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:calc(var(--st) + 12px) 16px calc(var(--sb) + 12px)}
+#crop[hidden]{display:none}#crop b{font-size:23px;line-height:1.15}#crop p{font-size:18px}
+#cropbox{position:relative;width:min(92vw,56vh,560px);aspect-ratio:1;overflow:hidden;border-radius:20px;background:#000;touch-action:none;cursor:grab;flex:none}
+#cropbox img{position:absolute;left:50%;top:50%;max-width:none;pointer-events:none}
+#cropbox i{position:absolute;inset:7%;border-radius:50%;box-shadow:0 0 0 999px #55585fd9,inset 0 0 0 4px var(--gold);pointer-events:none}
+#crop label{display:flex;align-items:center;gap:14px;font-size:18px;width:min(92vw,460px)}#cropsize{flex:1;height:44px;accent-color:var(--gold)}
+.cropend{display:flex;gap:14px;width:min(92vw,460px)}.cropend .tile{flex:1;min-height:62px;font-size:21px;padding:0 10px}
+@media(max-height:500px){#crop{gap:7px}#crop p{display:none}#crop b{font-size:18px}#cropbox{width:50vh}.cropend .tile{min-height:46px}#cropsize{height:30px}
+  #zoom{gap:8px}#zoom button{min-height:44px}#zoom .face,#zoom em{width:40vh}}
+/* Erfolge, dezent */
+.av{position:relative;flex:none;display:block;font-style:normal}
+.badge{position:absolute;right:-5px;bottom:-4px;width:21px;height:21px}
+.seat .av .badge{width:calc(var(--u)*4);height:calc(var(--u)*4);right:calc(var(--u)*-.8);bottom:calc(var(--u)*-.6)}
+.seat small>.badge{position:static;width:calc(var(--u)*3.6);height:calc(var(--u)*3.6)}
+.record{display:grid;gap:6px;justify-items:center;font-size:18px}.record>div{display:flex;gap:7px;justify-content:center}.record .medal{flex:none;width:32px}
+#zoom .record{font-size:20px;text-align:center}#zoom .medal{width:42px}
+/* Gesamtsieg */
+.winners{display:flex;flex-wrap:wrap;justify-content:center;gap:16px 26px;padding-top:46px}
+.winners .hero{width:220px;margin:0;animation:rise .8s cubic-bezier(.3,1.5,.5,1) both}
+.winners .hero .face,.winners .hero em{width:100%;aspect-ratio:1;border-radius:50%;border:9px solid var(--gold);box-shadow:0 0 0 7px #fff,0 0 44px 14px #ffc928}
+.winners .hero em{display:grid;place-items:center;background:var(--c);color:#fff;font:800 108px/1 Rubik,sans-serif}
+.winners .hero svg{width:56%;height:44%;left:22%;top:-31%}
+.winners .hero:not(:only-child){width:130px}.winners .hero:not(:only-child) em{font-size:64px}
+#panel .ribbon{justify-self:center;background:var(--gold);color:var(--ink);font-size:24px;font-weight:800;padding:7px 30px;border-radius:99px;margin-top:6px}
+#panel.grand h2{font-size:48px;line-height:1.08}#panel.grand li:first-child{background:#ffe9a8}
+#overlay:has(.grand)::before{content:"";position:fixed;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax;background:repeating-conic-gradient(#ffc92855 0 10deg,#0000 10deg 20deg);animation:rays 50s linear infinite;pointer-events:none}
+#overlay:has(.grand){background:#0000;overflow-x:hidden}
+@keyframes rays{to{transform:rotate(1turn)}}
+@keyframes rise{0%{transform:scale(.3);opacity:0}}
+@media(max-width:620px){#panel.grand h2{font-size:33px}.winners .hero{width:170px}.winners .hero em{font-size:84px}.winners .hero:not(:only-child){width:104px}}
+#zoom{background:#000000eb}#panel.top .grid{grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px}
+@media(max-width:620px){#panel.top{gap:12px}#panel #portrait,#portrait .face{width:108px;height:108px}#panel.top .big{min-height:70px}#personName{height:62px}}
+@media(max-width:620px){#panel.top .soft{font-size:16px;padding:6px 3px}}@media(max-width:360px){#panel.top .soft{font-size:15px}}
