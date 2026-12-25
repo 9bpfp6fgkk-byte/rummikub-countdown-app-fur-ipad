@@ -1,5 +1,5 @@
 // Bei jeder Änderung an der App die Nummer erhöhen (auch APP_VERSION in app.js), sonst zeigt das Gerät die alte Version.
-const VERSION = 'rummi-uhr-10b';
+const VERSION = 'rummi-uhr-10c';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'spielstand.js', 'anleitung.js', 'erkennung.js', 'steine.bin', 'rubik.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

@@ -593,10 +593,10 @@ const wins = id => log.filter(g => g.w === id).length;
 const medal = ([n, name, color], got = true) => `<svg class="medal${got ? '' : ' off'}" viewBox="0 0 100 120" role="img" aria-label="${name}${got ? '' : ', noch offen'}"><path d="M26 4h20l12 40H40zM74 4H54L42 44h18z" fill="#c8202f"/><circle cx="50" cy="76" r="40" fill="${color}"/><circle cx="50" cy="76" r="31" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="4"/><text x="50" y="${n > 99 ? 87 : 89}" text-anchor="middle" font-size="${n > 99 ? 30 : 37}" font-weight="800" fill="#fff">${n}</text></svg>`;
 const stats = id => ({ n: log.filter(g => g.t && g.who.includes(id)).length, w: wins(id), f: log.filter(g => g.f && g.f.includes(id)).length });
 const earned = id => AWARDS.filter(a => byId(id) && wins(id) >= a[0]);
-// Kleiner Stern in der Farbe der besten Medaille
+// Kleines Abzeichen mit der Zahl der besten Medaille: 1, 5, 10, 25, 50 oder 100
 function badge(id) {
   const a = earned(id).pop(); if (!a) return '';
-  return `<svg class="badge" viewBox="0 0 40 40" role="img" aria-label="Medaille: ${a[1]}"><circle cx="20" cy="20" r="18" fill="${a[2]}" stroke="#fff" stroke-width="3"/><path d="M20 8.5l3.5 7.3 8 1-5.9 5.5 1.5 7.9-7.1-3.9-7.1 3.9 1.5-7.9-5.9-5.5 8-1z" fill="#fff"/></svg>`;
+  return `<svg class="badge" viewBox="0 0 40 40" role="img" aria-label="Medaille: ${a[1]}"><circle cx="20" cy="20" r="18" fill="${a[2]}" stroke="#fff" stroke-width="3"/><text x="20" y="${a[0] > 99 ? 26 : 27.5}" text-anchor="middle" font-size="${a[0] > 99 ? 17 : 21}" font-weight="800" fill="${[10, 25].includes(a[0]) ? '#22252b' : '#fff'}">${a[0]}</text></svg>`;
 }
 const avatar = id => `<i class="av">${faceFor(id) || `<em>${esc([...nameFor(id)][0])}</em>`}${badge(id)}</i>`;
 function record(id) { // Kurzfassung der Erfolge fürs Profil

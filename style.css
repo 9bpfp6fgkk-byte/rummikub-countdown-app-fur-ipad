@@ -292,9 +292,9 @@ body:has(#setup:not([hidden])){transition:none}.ingamehint{margin-top:8px}
   #zoom{gap:8px}#zoom button{min-height:44px}#zoom .face,#zoom em{width:40vh}}
 /* Erfolge, dezent */
 .av{position:relative;flex:none;display:block;font-style:normal}
-.badge{position:absolute;right:-5px;bottom:-4px;width:21px;height:21px}
-.seat .av .badge{width:calc(var(--u)*4);height:calc(var(--u)*4);right:calc(var(--u)*-.8);bottom:calc(var(--u)*-.6)}
-.seat small>.badge{position:static;width:calc(var(--u)*3.6);height:calc(var(--u)*3.6)}
+.badge{position:absolute;right:-7px;bottom:-5px;width:27px;height:27px}
+.seat .av .badge{width:calc(var(--u)*5);height:calc(var(--u)*5);right:calc(var(--u)*-1);bottom:calc(var(--u)*-.6)}
+.seat small>.badge{position:static;width:calc(var(--u)*4.4);height:calc(var(--u)*4.4)}
 .record{display:grid;gap:6px;justify-items:center;font-size:18px}.record>div{display:flex;gap:7px;justify-content:center}.record .medal{flex:none;width:32px}
 #zoom .record{font-size:20px;text-align:center}#zoom .medal{width:42px}
 /* Gesamtsieg */
