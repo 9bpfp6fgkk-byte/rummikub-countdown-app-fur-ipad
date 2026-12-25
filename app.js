@@ -8,16 +8,16 @@ const SLOTS = [
   { side: 0, x: 63, y: 90, off: 1 }, { side: 0, x: 37, y: 90, off: -1 },
   { side: 1, x: 12, y: 66, off: 1 }, { side: 1, x: 12, y: 34, off: -1 }];
 const DEFAULT_SEATS = { 2: [5, 1], 3: [5, 0, 2], 4: [5, 7, 1, 3], 5: [5, 7, 0, 1, 3], 6: [5, 7, 0, 1, 3, 4], 7: [5, 6, 7, 0, 1, 3, 4], 8: [5, 6, 7, 0, 1, 2, 3, 4] };
-const LIMITS = { time: [5, 3600, 5], jokers: [0, 20, 1], bonus: [5, 600, 5] };
+const LIMITS = { time: [5, 3600, 5], jokers: [0, 20, 1], bonus: [5, 600, 5], rounds: [0, 30, 1] };
 const HANDOVER = 900;   // ms: kurze Übergabe, die Uhr steht und doppeltes Tippen zählt nicht
 
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('rummi-' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('rummi-' + k) : localStorage.setItem('rummi-' + k, JSON.stringify(v)); } catch { } }
 };
-const APP_VERSION = 8; // immer gleich der Nummer in sw.js
+const APP_VERSION = 9; // immer gleich der Nummer in sw.js
 $('#version').textContent = 'Version ' + APP_VERSION;
-const cfg = Object.assign({ count: 4, who: Array(8).fill(null), seats: null, time: 60, jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, games: [] }, store.get('cfg'));
+const cfg = Object.assign({ count: 4, who: Array(8).fill(null), seats: null, time: 60, jokers: 3, bonus: 30, mode: 'normal', flat: 1, sound: 1, rounds: 0, starter: 'free', games: [] }, store.get('cfg'));
 if (!cfg.seats) cfg.seats = DEFAULT_SEATS[cfg.count].slice();
 const saveCfg = () => store.set('cfg', cfg);
 /* Angelegte Spieler: { id, name, time?, gone? }, Fotos liegen einzeln. cfg.who[Platz] = id oder null (Gast ohne Namen).
@@ -41,7 +41,7 @@ const photos = Object.fromEntries(people.map(p => [p.id, store.get('face-' + p.i
 const byId = id => people.find(p => p.id === id);
 const keyOf = i => cfg.who[i] || 'g' + i;                       // Platz -> Person
 const nameFor = id => byId(id)?.name || 'Spieler ' + (+id.slice(1) + 1);
-const faceFor = id => photos[id] ? `<img class="face" src="${photos[id]}" alt="">` : '';
+const faceFor = id => photos[id] ? `<img class="face" data-who="${id}" src="${photos[id]}" alt="">` : '';
 const colorFor = id => { const i = COLORS.findIndex((_, i) => i < cfg.count && keyOf(i) === id); return i < 0 ? '#55514a' : COLORS[i]; };
 const face = i => faceFor(keyOf(i));
 const nameOf = i => nameFor(keyOf(i));
@@ -50,6 +50,7 @@ const ownTime = i => (byId(cfg.who[i]) ? byId(cfg.who[i]).time : guestTimes[i]) 
 const setTime = (i, v) => { const p = byId(cfg.who[i]); if (p) { v == null ? delete p.time : p.time = v; savePeople(); } else guestTimes[i] = v; };
 const timeOf = i => ownTime(i) ?? cfg.time;
 const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+const tally = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const esc = s => s.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const use = id => `<svg><use href="#i-${id}"/></svg>`;
 const paint = c => { document.body.style.setProperty('--table', c); $('meta[name=theme-color]').content = c; };
@@ -86,19 +87,20 @@ function letSleep() { try { lock && lock.release(); } catch { } lock = null; }
 
 /* ---------- Einstellen ---------- */
 let step = 0, picked = null;
+const inGame = () => $('#setup').classList.contains('ingame');
 function showStep(n) {
   step = n; picked = null;
   $$('#setup section').forEach(s => s.hidden = +s.dataset.page !== n);
   $$('#steps button').forEach(b => +b.dataset.step === n ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
-  $('#back').hidden = n === 0;
-  $('#next').textContent = n === 2 ? 'Los geht’s' : 'Weiter';
+  $('#back').hidden = n === 0 || inGame();
+  $('#next').textContent = inGame() ? 'Zurück zum Spiel' : n === 2 ? 'Los geht’s' : 'Weiter';
   if (n === 1) drawTable();
   refresh();
   scrollTo(0, 0);
 }
 $$('#steps button').forEach(b => b.onclick = () => showStep(+b.dataset.step));
 $('#back').onclick = () => showStep(step - 1);
-$('#next').onclick = () => step < 2 ? showStep(step + 1) : newGame();
+$('#next').onclick = () => inGame() ? leaveSettings() : step < 2 ? showStep(step + 1) : newGame();
 
 $('#count').innerHTML = [2, 3, 4, 5, 6, 7, 8].map(n => `<button data-v="${n}">${n}</button>`).join('');
 $('#presets').innerHTML = [30, 60, 90, 120].map(n => `<button data-v="${n}">${clock(n)}</button>`).join('');
@@ -164,7 +166,7 @@ function group(sel, key, change) {
   });
 }
 group('#count', 'count', () => { cfg.seats = DEFAULT_SEATS[cfg.count].slice(); full = false; cfg.who = cfg.who.filter(Boolean).slice(0, cfg.count); while (cfg.who.length < 8) cfg.who.push(null); });
-group('#presets', 'time'); group('#mode', 'mode'); group('#flat', 'flat');
+group('#presets', 'time'); group('#mode', 'mode'); group('#starter', 'starter'); group('#flat', 'flat');
 function stepper(el, [min, max, by], get, set, text) { // Tippen = ein Schritt, Halten = schnell
   const [less, more] = el.querySelectorAll('button');
   const show = () => { el.querySelector('output').textContent = text(get()); less.disabled = get() <= min; more.disabled = get() >= max; };
@@ -184,7 +186,7 @@ function stepper(el, [min, max, by], get, set, text) { // Tippen = ein Schritt, 
 }
 const steppers = $$('.stepper').map(el => {
   const k = el.dataset.key;
-  return stepper(el, LIMITS[k], () => cfg[k], v => { cfg[k] = v; refresh(); }, k === 'jokers' ? v => v + ' ×' : clock);
+  return stepper(el, LIMITS[k], () => cfg[k], v => { cfg[k] = v; refresh(); }, k === 'jokers' ? v => v + ' ×' : k === 'rounds' ? v => v || 'offen' : clock);
 });
 function editTime(p) {
   const text = () => `${ownTime(p) == null ? 'So viel wie alle' : 'Eigene Zeit'}`;
@@ -197,7 +199,7 @@ function editTime(p) {
 }
 function refresh() {
   const mark = (sel, key) => $$(sel + ' button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(cfg[key])));
-  mark('#count', 'count'); mark('#presets', 'time'); mark('#mode', 'mode'); mark('#flat', 'flat');
+  mark('#count', 'count'); mark('#presets', 'time'); mark('#mode', 'mode'); mark('#starter', 'starter'); mark('#flat', 'flat');
   drawPeople();
   if (typeof steppers !== 'undefined') steppers.forEach(f => f());
   $('#times').innerHTML = Array.from({ length: cfg.count }, (_, i) => `<button data-p="${i}" class="${ownTime(i) == null ? '' : 'own'}">${face(i)}<span>${esc(nameOf(i))}</span><b>${clock(timeOf(i))}</b></button>`).join('');
@@ -272,12 +274,20 @@ let G = null, last = 0, angle = 0, shown = '', drawing = null;
 const past = [];
 const now = () => performance.now();
 
+const rulesNow = () => ({ times: COLORS.map((_, i) => timeOf(i)), bonus: cfg.bonus, mode: cfg.mode, jokers: cfg.jokers });
+// Wer die nächste Runde anfängt: Gewinner oder Verlierer der letzten Runde, sonst -1 (selbst wählen oder auslosen)
+function nextStarter() {
+  const g = cfg.games[cfg.games.length - 1]; if (!g || cfg.starter === 'free') return -1;
+  const id = cfg.starter === 'winner' ? g.w : Object.keys(g.pts).sort((a, b) => g.pts[b] - g.pts[a])[0];
+  return Array.from({ length: cfg.count }, (_, i) => keyOf(i)).indexOf(id);
+}
 function newGame() {
   document.activeElement && document.activeElement.blur();
   saveCfg(); past.length = 0;
   const order = cfg.seats.slice(0, cfg.count).map((slot, p) => [slot, p]).sort((a, b) => a[0] - b[0]).map(a => a[1]);
   G = { order, cur: -1, phase: 'pick', left: 0, total: 0, wait: 0, jokers: Array(8).fill(cfg.jokers), bank: Array(8).fill(0),
-    rules: { times: COLORS.map((_, i) => timeOf(i)), bonus: cfg.bonus, mode: cfg.mode, jokers: cfg.jokers } };
+    rules: rulesNow() };
+  const first = order.indexOf(nextStarter()); if (first >= 0) { G.cur = first; G.phase = 'deal'; }
   openGame();
 }
 function openGame() {
@@ -401,6 +411,7 @@ function showTime() {
   if (waiting()) {
     el.className = 'hint';
     el.textContent = G.phase === 'pick' ? 'Jeder zieht einen Stein. Wer die höchste Zahl hat, tippt auf seinen Namen.'
+      : cfg.games.length && nextStarter() === player() ? `Alle Steine neu mischen. ${nameOf(player())} ${cfg.starter === 'winner' ? 'hat gewonnen' : 'hatte die meisten Punkte'} und fängt an.`
       : (G.order.length > 4 ? 'Ihr seid mehr als 4: Nehmt das große Spiel oder zwei Spiele zusammen. ' : 'Vorher alle Steine zurücklegen und neu mischen. ') + `Dann beginnt ${nameOf(player())}.`;
     shown = ''; $('#ring').style.strokeDasharray = '100 100'; $('#console').classList.remove('hurry'); return; }
   const sec = Math.ceil(G.left / 1000), txt = clock(sec);
@@ -421,24 +432,41 @@ function halt() { // Uhr und Auslosung anhalten
   if (G.phase === 'hand' || G.phase === 'run') { tick(); G.phase = 'pause'; saveGame(); }
   showTime();
 }
-$('#home').onclick = () => {
-  if (!G) return;
-  halt();
-  panel(`<h2>Spiel beenden?</h2><p>${waiting() ? '' : 'Diese Runde wird dann nicht gezählt. '}Eure Punktetabelle bleibt erhalten.</p>
-    <button class="tile gold big" data-a="on">Nein, weiterspielen</button><button class="soft" data-a="menu">Ja, zum Hauptmenü</button>`, { '[data-a=on]': resume, '[data-a=menu]': toSetup });
-};
+$('#home').onclick = () => { if (G) { halt(); askMenu(resume); } };
+/* Ein Spiel besteht aus mehreren Runden. Im Hauptmenü läuft nie ein Spiel, dorthin geht es nur über diese Warnung oder nach dem Spielende. */
+function askMenu(back) {
+  panel(`<svg class="alarm" viewBox="0 0 100 90" aria-hidden="true"><path d="M50 6 95 84H5z" fill="#ffc928" stroke="#22252b" stroke-width="6" stroke-linejoin="round"/><path d="M50 34v24M50 70v1" stroke="#22252b" stroke-width="9" stroke-linecap="round"/></svg>
+    <h2>Spiel wirklich beenden?</h2><p><b>Achtung: Das aktuelle Spiel wird damit beendet.</b> Die Punktetabelle wird gelöscht, und ihr fangt im Hauptmenü von vorne an.</p><p>Eure Spieler und Medaillen bleiben.</p>
+    <button class="tile gold big" data-a="on">Nein, weiterspielen</button><button class="tile danger big" data-a="menu">Ja, Spiel beenden</button>`, { '[data-a=on]': back, '[data-a=menu]': toSetup });
+}
+const roundText = n => `Runde ${n}${cfg.rounds ? ` von ${Math.max(n, cfg.rounds)}` : ''}`;
 function pause() {
   if (!G) return;
   halt();
   const started = !waiting();
-  panel(`<h2>Pause</h2><button class="tile gold big" data-a="on">Weiterspielen</button>
-    <div class="grid">${started && past.length ? '<button class="soft" data-a="undo">Letzten Zug zurück</button>' : ''}<button class="soft" data-a="snd"></button><button class="soft" data-a="rules">Anleitung</button>
-    ${started ? '<button class="soft" data-a="end">Runde beenden</button>' : '<button class="soft" data-a="setup">Einstellungen</button>'}</div>`, {
-    '[data-a=on]': resume, '[data-a=undo]': undo, '[data-a=end]': askWinner, '[data-a=rules]': () => showRules(pause), '[data-a=setup]': toSetup,
+  panel(`<h2>Pause</h2><p>${roundText(cfg.games.length + 1)}</p><button class="tile gold big" data-a="on">Weiterspielen</button>
+    <div class="grid">${started && past.length ? '<button class="soft" data-a="undo">Letzten Zug zurück</button>' : ''}${started ? '<button class="soft" data-a="end">Runde beenden</button>' : ''}
+    ${cfg.games.length ? '<button class="soft" data-a="table">Punktestand</button>' : ''}<button class="soft" data-a="setup">Einstellungen</button><button class="soft" data-a="snd"></button><button class="soft" data-a="rules">Anleitung</button><button class="soft" data-a="menu">Hauptmenü</button></div>`, {
+    '[data-a=on]': resume, '[data-a=undo]': undo, '[data-a=end]': askWinner, '[data-a=rules]': () => showRules(pause), '[data-a=setup]': openSettings, '[data-a=menu]': () => askMenu(pause),
+    '[data-a=table]': () => { panel(`<h2>Punktestand</h2>${scoreTable()}<div class="foot"><button class="tile gold big" data-a="back">Zurück</button></div>`, { '[data-a=back]': pause }); $('#panel').classList.add('wide'); },
     '[data-a=snd]': b => { cfg.sound = cfg.sound ? 0 : 1; saveCfg(); label(b); play.next(); }
   });
   const label = b => b.textContent = cfg.sound ? 'Ton ist an' : 'Ton ist aus';
   label($('#panel [data-a=snd]'));
+}
+// Einstellungen mitten im Spiel: nur die Regeln, danach geht es genau dort weiter
+function openSettings() {
+  closePanel(); paint('#1d5fc4');
+  $('#setup').classList.add('ingame'); $('[data-page="2"]').append($('#flat'));
+  $('#game').hidden = true; $('#setup').hidden = false; showStep(2);
+}
+function closeSettings() { $('#setup').classList.remove('ingame'); $('[data-page="1"]').append($('#flat')); }
+function leaveSettings() {
+  closeSettings(); saveCfg();
+  const more = cfg.jokers - G.rules.jokers;
+  if (more) { G.jokers = G.jokers.map(j => Math.max(0, j + more)); past.length = 0; }
+  G.rules = rulesNow(); if (cfg.mode === 'normal') G.bank.fill(0);
+  $('#setup').hidden = true; $('#game').hidden = false; layout(); render(); saveGame(); pause();
 }
 $('#pause').onclick = pause;
 $('#finish').onclick = () => {
@@ -458,8 +486,8 @@ function undo() {
 const playerButton = p => `<button class="player" data-p="${p}" style="--c:${COLORS[p]}">${face(p)}<span>${esc(nameOf(p))}</span></button>`;
 function askWinner() {
   panel(`<h2>Wer hat alle Steine gelegt?</h2><div class="grid">${G.order.map(playerButton).join('')}</div>
-    <div class="grid"><button class="soft" data-a="none">Keiner kann mehr legen</button><button class="soft" data-a="quit">Ohne Wertung beenden</button><button class="soft" data-a="back">Doch weiterspielen</button></div>`, {
-    '.player': b => { endGame(+b.dataset.p); celebrate(); }, '[data-a=none]': () => { endGame(null); showCount(); }, '[data-a=quit]': toSetup, '[data-a=back]': resume
+    <div class="grid"><button class="soft" data-a="none">Keiner kann mehr legen</button><button class="soft" data-a="quit">Runde nicht werten</button><button class="soft" data-a="back">Doch weiterspielen</button></div>`, {
+    '.player': b => { endGame(+b.dataset.p); celebrate(); }, '[data-a=none]': () => { endGame(null); showCount(); }, '[data-a=quit]': () => { G = null; store.set('game', null); letSleep(); showScores(); }, '[data-a=back]': resume
   });
 }
 /* E: Auswertung nach dem Spiel. tiles[p] = Liste der Steine, 14 = Joker. Wird gesichert, falls das iPad die App beim Fotografieren schließt. */
@@ -470,12 +498,14 @@ const sum = list => list.reduce((s, k) => s + worth(k), 0);
 const saveEval = () => store.set('eval', E);
 const crowns = i => cfg.games.filter(g => g.w === i).length;
 const total = i => cfg.games.reduce((s, g) => s + (g.pts[i] || 0), 0);
+// Zwischen den Runden: nichts vom Spielfeld oder von den Einstellungen im Hintergrund
+const bare = () => { $('#setup').hidden = $('#game').hidden = true; };
 function endGame(w) {
   E = { w, order: G.order.slice(), tiles: {} }; saveEval();
   G = null; store.set('game', null); letSleep();
 }
 function celebrate() {
-  const p = E.w; paint(COLORS[p]); play.win();
+  bare(); const p = E.w; paint(COLORS[p]); play.win();
   panel(`${face(p) ? `<div class="hero">${face(p)}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${esc(nameOf(p))} gewinnt die Runde!</h2>
     <button class="tile gold big" data-a="count">Steine zählen</button><button class="soft" data-a="skip">Ohne Punkte weiter</button>`, {
     '[data-a=count]': showCount, '[data-a=skip]': () => { addRound(p, {}); }
@@ -484,6 +514,7 @@ function celebrate() {
 }
 const losers = () => E.order.filter(p => p !== E.w);
 function showCount() {
+  bare();
   stopConfetti(); paint('#1d5fc4'); drop();
   const all = losers().every(p => E.tiles[p]);
   panel(`<h2>Wer hat noch Steine?</h2><p>Fotografiert eure restlichen Steine. Der Joker zählt ${JOKER}.</p>
@@ -530,7 +561,7 @@ function showAwards(back) {
       <dl><div><dd>${n}</dd><dt>gespielt</dt></div><div><dd>${w}</dd><dt>gewonnen</dt></div></dl>
       <div class="medals">${AWARDS.map(a => medal(a, w >= a[0])).join('')}</div>
       ${next ? `<div class="bar"><i style="width:${100 * (w - from) / (next[0] - from)}%"></i></div><small>Noch ${left} ${left === 1 ? 'Sieg' : 'Siege'} bis „${next[1]}“</small>` : '<small>Alle Medaillen geschafft!</small>'}</article>`;
-  }).join('')}</div>` : '<p>Lege zuerst Spieler an. Dann siehst du hier, wer wie oft gespielt und gewonnen hat.</p>'}<button class="tile gold big" data-a="back">Zurück</button>`, { '[data-a=back]': back });
+  }).join('')}</div>` : '<p>Lege zuerst Spieler an. Dann siehst du hier, wer wie oft gespielt und gewonnen hat.</p>'}<div class="foot"><button class="tile gold big" data-a="back">Zurück</button></div>`, { '[data-a=back]': back });
   $('#panel').classList.add('wide');
 }
 $('#awards').onclick = () => showAwards(closePanel);
@@ -618,30 +649,35 @@ const ranked = () => [...new Set(cfg.games.flatMap(g => Object.keys(g.pts)))];
 const slim = (who, played, best) => `<div class="scroll"><table class="slim"><thead><tr><th>Name</th><th>Gesamt</th>${cfg.games.map((_, n) => `<th>${cfg.games.length - n}.</th>`).join('')}</tr></thead><tbody>${who.map(i =>
   `<tr><th style="--c:${colorFor(i)}"><div>${faceFor(i)}<span>${esc(nameFor(i))}</span></div></th><td class="sum${played.includes(i) && total(i) === best ? ' lead' : ''}">${played.includes(i) ? total(i) : '–'}</td>${cfg.games.slice().reverse().map(g =>
     `<td>${g.w === i ? use('crown') : ''}${i in g.pts ? g.pts[i] : g.w === i ? '' : '–'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-function showScores() {
-  paint('#1d5fc4'); stopConfetti(); drop();
+function scoreTable() {
   const played = ranked(), who = [...new Set([...COLORS.map((_, i) => keyOf(i)).slice(0, cfg.count), ...played, ...cfg.games.map(g => g.w).filter(Boolean)])], best = Math.min(...played.map(total));
   who.sort((a, b) => played.includes(b) - played.includes(a) || total(a) - total(b) || crowns(b) - crowns(a));
-  panel(`<h2>Punkte</h2>${cfg.games.length ? `<p>Wer am wenigsten Punkte hat, liegt vorn.</p>${Math.min(innerWidth, innerHeight) <= 500 ? slim(who, played, best) : `<div class="scroll"><table><thead><tr><th>Runde</th>${who.map(i => `<th style="--c:${colorFor(i)}">${faceFor(i)}<span>${esc(nameFor(i))}</span></th>`).join('')}</tr></thead>
+  return `<p>Wer am wenigsten Punkte hat, liegt vorn.</p>${Math.min(innerWidth, innerHeight) <= 500 ? slim(who, played, best) : `<div class="scroll"><table><thead><tr><th>Runde</th>${who.map(i => `<th style="--c:${colorFor(i)}">${faceFor(i)}<span>${esc(nameFor(i))}</span></th>`).join('')}</tr></thead>
     <tbody>${cfg.games.map((g, n) => `<tr><th>${n + 1}</th>${who.map(i => `<td>${g.w === i ? use('crown') : ''}${i in g.pts ? g.pts[i] : g.w === i ? '' : '–'}</td>`).join('')}</tr>`).join('')}</tbody>
-    <tfoot><tr><th>Gesamt</th>${who.map(i => `<td${played.includes(i) && total(i) === best ? ' class="lead"' : ''}>${played.includes(i) ? total(i) : '–'}</td>`).join('')}</tr></tfoot></table></div>`}` : '<p>Hier stehen eure Punkte, sobald eine Runde zu Ende ist.</p>'}
-    <button class="tile gold big" data-a="again">${cfg.games.length ? 'Nächste Runde' : 'Zurück'}</button>
-    ${cfg.games.length ? `<div class="grid">${played.length ? '<button class="soft" data-a="final">Spiel beenden: Wer hat gewonnen?</button>' : ''}<button class="soft" data-a="setup">Einstellungen</button><button class="soft" data-a="last">Letzte Runde löschen</button><button class="soft" data-a="zero">Tabelle leeren</button></div>` : ''}`, {
-    '[data-a=again]': () => cfg.games.length ? newGame() : toSetup(), '[data-a=setup]': toSetup, '[data-a=final]': finale,
-    '[data-a=last]': b => sure(b, () => { const g = cfg.games.pop(); log = log.filter(l => !l.open && (l.f || l.t !== g.t)); saveLog(); saveCfg(); showScores(); }), '[data-a=zero]': b => sure(b, () => { cfg.games = []; closeFinal(); tidy(); savePeople(); saveCfg(); showScores(); })
+    <tfoot><tr><th>Gesamt</th>${who.map(i => `<td${played.includes(i) && total(i) === best ? ' class="lead"' : ''}>${played.includes(i) ? total(i) : '–'}</td>`).join('')}</tr></tfoot></table></div>`}`;
+}
+/* Nach jeder Runde: Tabelle und nur zwei Wege, nächste Runde oder Spiel beenden */
+function showScores() {
+  bare(); paint('#1d5fc4'); stopConfetti(); drop();
+  const n = cfg.games.length, last = cfg.rounds && n >= cfg.rounds;
+  panel(`<h2>${n ? `Punkte nach ${roundText(n)}` : 'Noch keine Punkte'}</h2>${n ? scoreTable() : '<p>Die Runde wurde nicht gewertet.</p>'}
+    <div class="foot">${last ? '<p>Alle Runden sind gespielt.</p><button class="tile gold big" data-a="final">Wer hat gewonnen?</button>' : '<button class="tile gold big" data-a="again">Nächste Runde</button><button class="tile plain big" data-a="stop">Spiel beenden</button>'}</div>`, {
+    '[data-a=again]': newGame, '[data-a=final]': finale,
+    '[data-a=stop]': () => n ? panel(`<h2>Spiel beenden?</h2><p>Dann steht der Gewinner fest, und es kommt keine Runde mehr dazu.</p><button class="tile gold big" data-a="yes">Ja, wer hat gewonnen?</button><button class="tile plain big" data-a="no">Nein, zurück</button>`, { '[data-a=yes]': finale, '[data-a=no]': showScores }) : askMenu(showScores)
   });
   $('#panel').classList.add('wide');
 }
 const closeFinal = () => { log.forEach(l => delete l.open); saveLog(); };
 function finale() {
-  const all = ranked().sort((a, b) => total(a) - total(b)), top = all.filter(i => total(i) === total(all[0])), n = total(all[0]);
-  log = log.filter(l => !l.open); log.push({ f: top, who: all, open: 1 }); saveLog(); // zählt einmal, auch wenn ihr danach weiterspielt
-  paint(colorFor(top[0])); play.win();
+  bare();
+  // Ohne gezählte Steine entscheidet, wer die meisten Runden gewonnen hat
+  const counted = ranked().length, value = i => counted ? total(i) : -crowns(i), all = (counted ? ranked() : [...new Set([...COLORS.map((_, i) => keyOf(i)).slice(0, cfg.count), ...cfg.games.map(g => g.w).filter(Boolean)])]).sort((a, b) => value(a) - value(b));
+  const top = all.filter(i => value(i) === value(all[0]));
+  log = log.filter(l => !l.open); log.push({ f: top, who: all, open: 1 }); saveLog(); // zählt einmal, auch wenn die App hier neu startet
+  cfg.over = 1; saveCfg(); paint(colorFor(top[0])); play.win();
   panel(`${top.length === 1 && faceFor(top[0]) ? `<div class="hero">${faceFor(top[0])}${use('crown')}</div>` : '<svg class="crown"><use href="#i-crown"/></svg>'}<h2>${top.map(i => esc(nameFor(i))).join(' und ')} ${top.length > 1 ? 'gewinnen' : 'gewinnt'} das Spiel!</h2>
-    <ol>${all.map(i => `<li style="--c:${colorFor(i)}"><b>${1 + all.filter(k => total(k) < total(i)).length}.</b>${faceFor(i)}<span>${esc(nameFor(i))}</span><b>${total(i)}</b></li>`).join('')}</ol>
-    <button class="tile gold big" data-a="fresh">Neues Spiel, Tabelle leeren</button><button class="soft" data-a="back">Zurück zur Tabelle</button>`, {
-    '[data-a=fresh]': () => { cfg.games = []; closeFinal(); tidy(); savePeople(); saveCfg(); newGame(); }, '[data-a=back]': showScores
-  });
+    <ol>${all.map(i => `<li style="--c:${colorFor(i)}"><b>${1 + all.filter(k => value(k) < value(i)).length}.</b>${faceFor(i)}<span>${esc(nameFor(i))}</span><b>${counted ? total(i) : tally(crowns(i), 'Sieg', 'Siege')}</b></li>`).join('')}</ol>
+    <div class="foot"><button class="tile gold big" data-a="fresh">Neues Spiel</button></div>`, { '[data-a=fresh]': toSetup });
   confetti();
 }
 function sure(b, go, ask = 'Wirklich löschen?') { // erst beim zweiten Tippen löschen
@@ -657,24 +693,35 @@ $('#faceShot').onchange = async e => {
   const file = e.target.files[0]; if (!file || !gotFace) return;
   try {
     const { i, url } = await loadImage(file), w = i.naturalWidth, h = i.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
-    c.width = c.height = 320; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
-    x.drawImage(i, (w - s) / 2, (h - s) * .4, s, s, 0, 0, 320, 320); URL.revokeObjectURL(url);
+    c.width = c.height = 480; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.drawImage(i, (w - s) / 2, (h - s) * .4, s, s, 0, 0, 480, 480); URL.revokeObjectURL(url);
     gotFace(c.toDataURL('image/jpeg', .82));
   } catch { const h = $('#personHint'); if (h) h.textContent = 'Das Foto ließ sich nicht öffnen. Nimm bitte ein anderes Bild.'; }
 };
-$('#scores').onclick = showScores;
 
 /* Anleitung zum Nachschlagen (Text in anleitung.js) */
 function showRules(back) {
-  panel(`<h2>Spielanleitung</h2><div class="rules">${RULES.map(([t, h]) => `<details name="rules"><summary>${t}</summary><div>${h}</div></details>`).join('')}</div><button class="tile gold big" data-a="back">Zurück</button>`, { '[data-a=back]': back });
+  panel(`<h2>Spielanleitung</h2><div class="rules">${RULES.map(([t, h]) => `<details name="rules"><summary>${t}</summary><div>${h}</div></details>`).join('')}</div><div class="foot"><button class="tile gold big" data-a="back">Zurück</button></div>`, { '[data-a=back]': back });
   $('#panel').classList.add('wide');
 }
 $('#rules').onclick = () => showRules(closePanel);
-function toSetup() {
+function toSetup() { // Hauptmenü: Hier ist das Spiel zu Ende und die Tabelle leer
   if (drawing) { clearTimeout(drawing); drawing = null; }
-  G = null; store.set('game', null); letSleep(); closePanel(); paint('#1d5fc4');
+  G = null; store.set('game', null); E = null; saveEval(); letSleep();
+  cfg.games = []; delete cfg.over; closeFinal(); tidy(); savePeople(); saveCfg();
+  if (inGame()) closeSettings();
+  closePanel(); paint('#1d5fc4');
   $('#game').hidden = true; $('#setup').hidden = false; refresh(); showStep(0);
 }
+/* Profilbild antippen: groß zeigen. Ausgenommen sind Stellen, an denen der Tipp eine Person auswählt oder das Foto ändert. */
+document.addEventListener('click', e => {
+  const f = e.target.closest && e.target.closest('.face');
+  if (!f || f.closest('#zoom,.chip,.player,#portrait') || f.closest('.seat') && G && waiting()) return;
+  e.stopPropagation(); e.preventDefault();
+  $('#zoom img').src = f.src; $('#zoom b').textContent = f.dataset.who ? nameFor(f.dataset.who) : ''; $('#zoom').hidden = false;
+}, true);
+$('#zoom').onclick = () => { $('#zoom').hidden = true; };
+addEventListener('keydown', e => { if (e.key === 'Escape') $('#zoom').hidden = true; });
 let party = 0;
 function stopConfetti() { cancelAnimationFrame(party); $('#confetti').hidden = true; }
 function confetti() {
@@ -695,13 +742,18 @@ function confetti() {
 
 /* ---------- Start ---------- */
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (G && $('#overlay').hidden) pause(); }
+  if (document.hidden) { if (G && $('#overlay').hidden && !inGame()) pause(); }
   else if (G) keepAwake();
 });
 document.addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
 refresh(); showStep(0);
-const saved = store.get('game');
-if (saved && saved.order && saved.order.length === cfg.count) { G = { ...saved, phase: 'pause' }; G.rules.times = G.rules.times || Array(8).fill(G.rules.time); openGame(); pause(); }
-else if (E) showCount();
+function boot() { // dort weitermachen, wo die App zuletzt war
+  const saved = store.get('game');
+  if (saved && saved.order && saved.order.length === cfg.count) { G = { ...saved, phase: 'pause' }; G.rules.times = G.rules.times || Array(8).fill(G.rules.time); openGame(); pause(); }
+  else if (E) showCount();
+  else if (cfg.over && cfg.games.length) finale();
+  else if (cfg.games.length) showScores();
+}
+boot();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { } // Spielerliste und Punkte dauerhaft behalten

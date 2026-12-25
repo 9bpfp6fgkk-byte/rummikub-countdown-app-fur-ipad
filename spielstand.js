@@ -35,6 +35,7 @@ function clean(text) {
     cfg: {
       count: n, who: who.map((w, i) => who.indexOf(w) === i ? w : null), seats: fine ? seats : DEFAULT_SEATS[n].slice(), games,
       time: inside(c.time, LIMITS.time, 60), jokers: inside(c.jokers, LIMITS.jokers, 3), bonus: inside(c.bonus, LIMITS.bonus, 30),
+      rounds: inside(c.rounds, LIMITS.rounds, 0), starter: ['winner', 'loser'].includes(c.starter) ? c.starter : 'free', ...(c.over && games.length ? { over: 1 } : {}),
       mode: c.mode === 'sum' ? 'sum' : 'normal', flat: c.flat ? 1 : 0, sound: c.sound ? 1 : 0
     }
   };
@@ -53,8 +54,7 @@ function join(d) {
   const key = l => JSON.stringify([l.t || 0, l.w || '', l.who, l.f || '']), have = {};
   log.forEach(l => { have[key(l)] = (have[key(l)] || 0) + 1; });
   const extra = d.log.map(l => l.f ? { f: l.f.map(to), who: l.who.map(to) } : { t: l.t, w: to(l.w), who: l.who.map(to) }).filter(l => !(have[key(l)]-- > 0));
-  const games = cfg.games.length ? cfg.games : d.cfg.games.map(g => ({ t: g.t, w: g.w && to(g.w), pts: Object.fromEntries(Object.entries(g.pts).map(([k, v]) => [to(k), v])) }));
-  return { people: mine, photos: faces, log: [...log, ...extra], cfg: { ...cfg, games } };
+  return { people: mine, photos: faces, log: [...log, ...extra], cfg };
 }
 // Schreibt alles oder nichts: Reicht der Speicher nicht, kommt der alte Stand zurück.
 function writeAll(d, swap) {
@@ -69,7 +69,6 @@ function writeAll(d, swap) {
     return true;
   } catch { wipe(); for (const k in old) localStorage.setItem(k, old[k]); return false; }
 }
-const tally = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const sums = d => `${tally(d.people.filter(p => !p.gone).length, 'Spieler', 'Spieler')} und ${tally(d.log.filter(l => l.t).length, 'gespielte Runde', 'gespielte Runden')}`;
 
 function showMove() {
@@ -109,5 +108,5 @@ $('#moveFile').onchange = async e => {
 $('#move').onclick = showMove;
 if (sessionStorage.getItem('rummi-moved')) {
   sessionStorage.removeItem('rummi-moved');
-  if ($('#overlay').hidden) panel(`<h2>Geschafft!</h2><p>Jetzt auf diesem Gerät: ${sums({ people, log })}.</p><button class="tile gold big" data-a="ok">Los geht’s</button>`, { '[data-a=ok]': closePanel });
+  bare(); panel(`<h2>Geschafft!</h2><p>Jetzt auf diesem Gerät: ${sums({ people, log })}.</p><button class="tile gold big" data-a="ok">Los geht’s</button>`, { '[data-a=ok]': () => { closePanel(); $('#setup').hidden = false; boot(); } });
 }
